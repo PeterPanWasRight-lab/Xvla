@@ -1,8 +1,9 @@
+import numpy as np
 import pytest
 import torch
 
 from examples import train_toy as train
-from train import Config, MicroVLA, attention_mask, parameter_counts
+from train import Config, MicroVLA, attention_mask, fit_norm, normalize, parameter_counts, unnormalize
 
 
 @pytest.fixture(autouse=True)
@@ -140,6 +141,34 @@ def test_default_parameter_count():
     print(f"default parameter counts: {counts}")
     assert counts["total"] == sum(counts[name] for name in counts if name != "total")
     assert 10_000_000 <= counts["total"] <= 20_000_000
+
+
+def test_fit_norm_floors_static_dims_and_re_references_wrapped_angles():
+    rng = np.random.default_rng(0)
+    x = np.zeros((2000, 4), np.float32)
+    x[:, 0] = rng.uniform(-100, 100, 2000)                      # ordinary moving dimension
+    x[:, 1] = 657.236 + rng.choice([0.0, 0.005, -0.005], 2000)  # static arm: only the last digit flickers
+    x[:, 2] = rng.choice([-1, 1], 2000) * (180 - np.abs(rng.normal(0, 3, 2000)))  # hugs and crosses ±180°
+    x[:, 3] = rng.uniform(-30, 30, 2000)                        # ordinary angle, never wraps
+    stats = fit_norm(x)
+    assert stats["wrap_ref"][:2] == [0, 0] and stats["wrap_ref"][2] != 0 and stats["wrap_ref"][3] == 0
+    low, high = np.quantile(x[:, [0, 3]], [.01, .99], axis=0).astype(np.float32)
+    assert stats["scale"][0] == ((high - low) / 2)[0] and stats["scale"][3] == ((high - low) / 2)[1]
+    assert stats["scale"][1] == pytest.approx(stats["scale"][0] * 1e-3, rel=1e-6)  # raised, not amplified
+    assert stats["scale"][2] < 10                                 # true width, not ~179°
+
+    t = torch.from_numpy(x)
+    back = unnormalize(normalize(t, stats), stats)
+    error = (back - t).double()
+    error[:, 2] = (error[:, 2] + 180) % 360 - 180
+    assert error.abs().max() < 1e-3 and normalize(t, stats)[:, 2].abs().max() < 10
+
+    # Checkpoints saved before wrap_ref existed keep the original formula bit for bit.
+    legacy = {"center": stats["center"], "scale": stats["scale"]}
+    expected = (t - t.new_tensor(legacy["center"])) / t.new_tensor(legacy["scale"])
+    assert torch.equal(normalize(t, legacy), expected)
+    undone = expected * t.new_tensor(legacy["scale"]) + t.new_tensor(legacy["center"])
+    assert torch.equal(unnormalize(expected, legacy), undone)
 
 
 @pytest.mark.parametrize("logger", [None, "wandb", "none"])

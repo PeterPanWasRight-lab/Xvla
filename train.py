@@ -1,4 +1,8 @@
-"""Disk-bounded LIBERO-Spatial preprocessing, SigLIP distillation and MicroVLA training."""
+"""Disk-bounded preprocessing, SigLIP distillation and MicroVLA training.
+
+默认/基准数据集是 LIBERO-Spatial；其它 LeRobot v3 数据集（真机、自带 video 列）按
+``meta/info.json`` 自描述读取相机/维度/任务，同一个 train.py 不需要改代码就能训。
+"""
 import argparse
 from collections import deque
 from contextlib import contextmanager, nullcontext
@@ -203,11 +207,13 @@ class MicroVLA(nn.Module):
         bins = ((state.clamp(-1, 1) + 1) * 128).long().clamp(max=255)
         ids = bins + c.vocab_size + 256 * torch.arange(c.state_dim, device=state.device)
         words = torch.cat((instr, ids), 1)
-        if self.camera_embedding is None:
+        if images.dim() == 4:  # 老接口 (B, 3, H, W)
             visual = self.vision(images)
         else:
-            visual = self.vision(images.flatten(0, 1)).unflatten(0, (images.shape[0], c.num_cameras))
-            visual = (visual + self.camera_embedding).flatten(1, 2)
+            visual = self.vision(images.flatten(0, 1)).unflatten(0, (images.shape[0], images.shape[1]))
+            if self.camera_embedding is not None:
+                visual = visual + self.camera_embedding
+            visual = visual.flatten(1, 2)
         p = torch.cat((visual, self.tokens(words) * math.sqrt(c.width)), 1)
         valid = torch.cat((torch.ones_like(visual[:, :, 0], dtype=torch.bool), instr != 0,
                            torch.ones_like(ids, dtype=torch.bool)), 1)
@@ -281,7 +287,7 @@ def autocast(device: torch.device) -> torch.autocast | nullcontext:
 REVISION = "86958911c0f959db2bbbdb107eb3e17c5f9c798e"
 REPO = "HuggingFaceVLA/libero"
 DATASET = Path.home() / f".cache/huggingface/hub/datasets--HuggingFaceVLA--libero/snapshots/{REVISION}"
-CAMERAS = ("observation.images.image", "observation.images.image2")
+CAMERAS = ("observation.images.image", "observation.images.image2")  # LIBERO-Spatial 的两路内嵌图像列
 
 
 def words(text):
@@ -330,15 +336,28 @@ def decode_image(value, size):
         return np.asarray(im.convert("RGB").resize((size, size), Image.Resampling.BILINEAR)).transpose(2, 0, 1)
 
 
-def array_specs(n, size):
-    return {"images": (np.uint8, (n, 2, 3, size, size)), "state": (np.float32, (n, 8)),
-            "actions": (np.float32, (n, 7)), "episode": (np.int64, (n,)),
+def array_specs(n, size, cameras=2, state_dim=8, action_dim=7):
+    return {"images": (np.uint8, (n, cameras, 3, size, size)), "state": (np.float32, (n, state_dim)),
+            "actions": (np.float32, (n, action_dim)), "episode": (np.int64, (n,)),
             "task": (np.int64, (n,)), "frame": (np.int64, (n,))}
+
+
+def cache_dims(manifest):
+    """缓存自己声明相机数/状态维/动作维；LIBERO 的老缓存（version 2）没有这些键，回落 2 / 8 / 7。"""
+    identity = manifest.get("identity") or {}
+    cameras = manifest.get("num_cameras") or len(identity.get("cameras") or []) or 2
+    return (int(cameras),
+            int(manifest.get("state_dim") or identity.get("state_dim") or 8),
+            int(manifest.get("action_dim") or identity.get("action_dim") or 7))
+
+
+def cache_specs(manifest):
+    return array_specs(manifest["frames"], manifest["image_size"], *cache_dims(manifest))
 
 
 def open_arrays(cache, manifest, mode="r"):
     return {k: np.memmap(Path(cache) / f"{k}.bin", mode=mode, dtype=dtype, shape=shape)
-            for k, (dtype, shape) in array_specs(manifest["frames"], manifest["image_size"]).items()}
+            for k, (dtype, shape) in cache_specs(manifest).items()}
 
 
 def release_pages(array):
@@ -347,17 +366,92 @@ def release_pages(array):
         array._mmap.madvise(mmap.MADV_DONTNEED)
 
 
-def fit_norm(x):
-    low, high = np.quantile(x, [.01, .99], axis=0).astype(np.float32)
-    return {"center": ((high + low) / 2).tolist(), "scale": np.maximum((high - low) / 2, 1e-6).tolist()}
+def wrap180(x):
+    """角度按圆周差折回 [−180, 180)。numpy / torch 都适用。"""
+    return (x + 180.0) % 360.0 - 180.0
+
+
+# 归一化方案的文字标记，写进缓存 manifest。方案一变，refresh_norm 会把旧缓存里的 norm 就地重算。
+NORM_SCHEME = "train-episode q01/q99; wrap-around angles re-referenced; scale floored at 1e-3 of the widest dim"
+NORM_FLOOR_FRAC = 1e-3   # scale 下限 = 最宽一维 scale 的多少倍；0 = 关闭
+WRAP_BAND_DEG, WRAP_MIN_FRAC, WRAP_MIN_FRAMES = 45.0, 0.99, 3   # 判定「贴着 ±180° 翻转的角度维」
+
+
+def fit_norm(x, floor_frac=NORM_FLOOR_FRAC):
+    """按训练集帧算每一维的 center / scale，顺带处理两类「宽度不正常」的维度。
+
+    1. 贴着 ±180° 来回翻转的角度（真机左臂 rx 初始位 ≈ −178°，一过翻转点就成了 +178°）：数值上跨了
+       359°，物理上只差几度，q01–q99 半宽被撑到 179°，模型在这一维上就没有精度可言。把这种维换成
+       「相对训练集圆均值的偏差角」，宽度回到真实的几度到几十度。判定要同时满足：全部取值在 ±180 以内、
+       99% 以上的帧离 ±180° 点不到 45°、翻转点两侧各有至少 3 帧（没跨过翻转点的维宽度本来就正常，不用管）。
+       圆均值记在 wrap_ref 里（不是这种维就记 0），normalize / unnormalize 按它换算。
+    2. 几乎不动的维（右臂全程静止，位姿只在末位上跳）：q01–q99 半宽只有 0.006 mm，归一化后这点噪声
+       被放大到和真实运动一样大。scale 低于最宽一维的 floor_frac 倍，就抬到这个下限。用相对值而不是
+       固定的 1 mm，是因为每步增量类的数据集整维只有零点几毫米宽，固定下限会把它整个压扁。
+    没落进这两类的维，center / scale 和以前逐位相同。
+    """
+    x = np.asarray(x)
+    ref = np.zeros(x.shape[1])
+    for k in range(x.shape[1]):
+        col = x[:, k].astype(np.float64)
+        near = np.abs(wrap180(col - 180.0)) <= WRAP_BAND_DEG
+        if ((np.abs(col) <= 180.0).all() and near.mean() >= WRAP_MIN_FRAC
+                and (col[near] > 0).sum() >= WRAP_MIN_FRAMES and (col[near] < 0).sum() >= WRAP_MIN_FRAMES):
+            ang = np.radians(col[near])
+            ref[k] = wrap180(np.degrees(np.arctan2(np.sin(ang).mean(), np.cos(ang).mean())))
+    y = x.copy()
+    flagged = np.flatnonzero(ref)
+    if len(flagged):
+        y[:, flagged] = wrap180(x[:, flagged] - ref[flagged])
+    low, high = np.quantile(y, [.01, .99], axis=0).astype(np.float32)
+    scale = (high - low) / 2
+    # 近乎常数的维度（真机夹爪十几帧里才动一次：24788 帧有 99.5% 都是 1）会让 q01/q99 重合，
+    # scale→1e-6，归一化后直接爆到 1e6，训练立刻 inf。这种维度改用实际极差兜底（常数维给 1e-2）。
+    # 连续维不走这条分支，LIBERO 老缓存的归一化数值保持逐位不变。
+    degenerate = scale < 1e-3
+    if np.any(degenerate):
+        span = np.maximum((y.max(0) - y.min(0)) / 2, 1e-2)
+        scale = np.where(degenerate, span, scale)
+    if floor_frac > 0 and scale.max() > 0:
+        scale = np.maximum(scale, np.float32(scale.max() * floor_frac))
+    return {"center": ((high + low) / 2).tolist(), "scale": scale.astype(np.float32).tolist(),
+            "wrap_ref": [float(v) for v in ref]}
+
+
+def _rebase(x, stats, inverse=False):
+    """把贴着 ±180° 的角度维换到以 wrap_ref 为零点（inverse=True 是换回去）。没有这种维就原样返回，
+    所以旧权重（norm 里没有 wrap_ref）走的是和以前完全相同的路径。"""
+    ref = stats.get("wrap_ref") or []
+    if not any(ref) or x.shape[-1] != len(ref):
+        return x
+    ref_t = torch.tensor(ref, dtype=torch.float32, device=x.device)
+    y = x.float() + ref_t if inverse else x.float() - ref_t
+    return torch.where(ref_t != 0, wrap180(y).to(x.dtype), x)
 
 
 def normalize(x, stats):
+    x = _rebase(x, stats)
     return (x - x.new_tensor(stats["center"])) / x.new_tensor(stats["scale"])
 
 
 def unnormalize(x, stats):
-    return x * x.new_tensor(stats["scale"]) + x.new_tensor(stats["center"])
+    return _rebase(x * x.new_tensor(stats["scale"]) + x.new_tensor(stats["center"]), stats, inverse=True)
+
+
+def refresh_norm(cache, manifest, arrays):
+    """已有缓存的 norm 是按旧方案算的：通用数据集（identity.version ≥ 3）就地重算并改写 manifest。
+    缓存里的原始数据不动，只改 norm、方案标记和指纹。LIBERO 老缓存（version 2）保持原样。"""
+    if manifest["identity"].get("version", 2) < 3 or manifest.get("normalization") == NORM_SCHEME:
+        return manifest
+    train = ~np.isin(arrays["episode"], manifest["val_episodes"])
+    stats = {key: fit_norm(arrays[array][train]) for key, array in (("state", "state"), ("action", "actions"))}
+    manifest.update(norm=stats, normalization=NORM_SCHEME)
+    manifest["fingerprint"] = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    atomic_json(Path(cache) / "manifest.json", manifest)
+    print(json.dumps(dict(refreshed_norm={
+        key: dict(wrap_dims=[int(k) for k, v in enumerate(s["wrap_ref"]) if v], scale=[round(v, 5) for v in s["scale"]])
+        for key, s in stats.items()}), ensure_ascii=False), flush=True)
+    return manifest
 
 
 class StreamingSource:
@@ -396,11 +490,55 @@ class StreamingSource:
                 shutil.rmtree(self.scratch)
 
 
+def read_video_segment(path, start, count, size, hw):
+    """用 ffmpeg 精确切出 [start, start+count/fps) 的帧，返回 (count, 3, size, size) uint8。
+
+    `-ss` 放在 `-i` 前面走 accurate seek（ffmpeg 4.x 默认会解码关键帧再丢帧），所以拿到的是
+    从 start 开始的连续 count 帧；帧数不够直接报错，不静默截断。
+    """
+    import subprocess
+    h, w = hw
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{max(0.0, float(start)):.6f}",
+           "-i", str(path), "-frames:v", str(int(count)), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    need = int(count) * h * w * 3
+    # communicate() 并发排空 stdout/stderr：先读满 stdout 再读 stderr 的老写法，
+    # 一旦 ffmpeg 输出超过 need 或退出迟缓就 pipe 死锁（实测 122 帧小文件也能卡 5 分钟）。
+    buf, err_raw = proc.communicate(timeout=300)
+    err = (err_raw or b"").decode("utf-8", "replace").strip()
+    if len(buf) != need:
+        raise ValueError(f"视频帧数不足：{path} @ {start:.3f}s 期望 {count} 帧 {h}x{w}，"
+                         f"实际 {len(buf) // max(1, h * w * 3)} 帧 {err[:300]}")
+    frames = np.frombuffer(buf, np.uint8).reshape(int(count), h, w, 3)
+    out = np.empty((int(count), 3, size, size), np.uint8)
+    for i, frame in enumerate(frames):
+        out[i] = np.asarray(Image.fromarray(frame).resize((size, size), Image.Resampling.BILINEAR)).transpose(2, 0, 1)
+    return out
+
+
+def decode_episode_videos(episode, source, image_size, video_shape, video_cameras):
+    """按 meta/episodes 的 chunk/file/from_timestamp 取整段 episode 的每路相机帧。"""
+    out = {}
+    for key in video_cameras:
+        chunk = int(episode.get(f"videos/{key}/chunk_index") or 0)
+        index = int(episode.get(f"videos/{key}/file_index") or 0)
+        rel = f"videos/{key}/chunk-{chunk:03d}/file-{index:03d}.mp4"
+        out[key] = read_video_segment(Path(source) / rel, episode.get(f"videos/{key}/from_timestamp") or 0.0,
+                                      episode["length"], image_size, video_shape[key])
+    return out
+
+
 def preprocess(source=DATASET, cache="runs/libero_cache", image_size=96, task_texts=None, seed=0, stream=False):
-    """Commit progress per source parquet. Interrupted files are safely replayed in place."""
+    """Build/resume the disk cache. Commit progress per source parquet; interrupted files replay safely.
+
+    LIBERO-Spatial 走原来的路径（2 路内嵌 image 列、8 维状态、7 维动作、任务文本来自 benchmark）。
+    其它 LeRobot v3 数据集按 ``meta/info.json`` 自描述：相机列可以只声明 ``video``，状态/动作维度、
+    任务文本、episode 表都从数据集读，所以同一个 train.py 也能吃真机数据。
+    """
     import pyarrow.parquet as pq
     source, cache = Path(source), Path(cache)
     remote = StreamingSource(cache) if stream else None
+
     def paths(pattern):
         return remote.glob(pattern) if remote else sorted(p.relative_to(source).as_posix() for p in source.glob(pattern))
 
@@ -414,15 +552,71 @@ def preprocess(source=DATASET, cache="runs/libero_cache", image_size=96, task_te
         with handle as f:
             return pq.read_table(f, columns=columns, use_threads=False, pre_buffer=False).to_pylist()
 
-    texts = spatial_tasks() if task_texts is None else task_texts
-    tasks = {r["task_index"]: r["__index_level_0__"] for r in metadata("meta/tasks.parquet")}
+    # ---- 数据集自描述：相机、维度、任务 ----
+    if remote is not None:
+        with remote.open("meta/info.json") as f:
+            info = json.loads(f.read().decode("utf-8"))
+    else:
+        info = json.loads((source / "meta/info.json").read_text())
+    features = info.get("features") or {}
+    cameras = [(k, (v or {}).get("dtype")) for k, v in features.items() if k.startswith("observation.images.")]
+    if not cameras:
+        raise ValueError("数据集里没有 observation.images.* 相机列")
+    image_cameras = [k for k, kind in cameras if kind == "image"]
+    video_cameras = [k for k, kind in cameras if kind == "video"]
+    if image_cameras and video_cameras:
+        raise ValueError("暂不支持同一数据集里混用 image 与 video 相机")
+    if video_cameras and remote is not None:
+        raise ValueError("--stream 只支持内嵌 image 列；video 数据集请先完整下载到本地")
+    camera_keys = [k for k, _ in cameras]
+    libero = all(k in CAMERAS for k in image_cameras) and set(image_cameras) == set(CAMERAS)
+    state_dim = int(features["observation.state"]["shape"][0])
+    action_dim = int(features["action"]["shape"][0])
+    def _hw(key: str) -> tuple[int, int]:
+        dims = [int(x) for x in features[key]["shape"]]
+        # 两种声明都见过：libero/自采 = [h,w,c]；hs_robot_dqcfql 官方合并 = [c,h,w]
+        return (dims[0], dims[1]) if (len(dims) == 3 and dims[-1] == 3) else (dims[-2], dims[-1])
+    video_shape = {k: _hw(k) for k in video_cameras}
+
+    videos = {}
+    for file in (paths("videos/**/*.mp4") if video_cameras else []):
+        videos[file] = ({"bytes": remote.fs.size(remote.root + file)} if remote else
+                        {"bytes": (source / file).stat().st_size,
+                         "mtime_ns": (source / file).stat().st_mtime_ns})
+
+    tasks = {}
+    for r in metadata("meta/tasks.parquet"):
+        text = r.get("task", r.get("__index_level_0__"))
+        tasks[int(r["task_index"])] = text
+    if task_texts is not None:
+        texts = list(task_texts)
+    elif libero:
+        texts = spatial_tasks()
+    else:
+        # 真机数据集的任务是数据集自带的（往往只有一句），按 task_index 排序保证可复现
+        texts = [t for _, t in sorted(tasks.items())]
     selected = {i: texts.index(t) for i, t in tasks.items() if t in texts}
-    if set(tasks[i] for i in selected) != set(texts):
+    if not selected:
+        raise ValueError(f"数据集里没有可训练任务（数据集任务：{sorted(set(tasks.values()))[:3]}）")
+    if libero and set(tasks[i] for i in selected) != set(texts):
         raise ValueError("Dataset is missing Spatial task languages")
+
+    episode_columns = ["episode_index", "tasks", "length"]
+    if video_cameras:
+        # video 数据集要靠这几列定位 mp4 里的时间区间
+        episode_columns = None
     episodes = []
-    columns = ["episode_index", "tasks", "length"]
     for file in paths("meta/episodes/**/*.parquet"):
-        episodes.extend(r for r in metadata(file, columns) if len(r["tasks"]) == 1 and r["tasks"][0] in texts)
+        for r in metadata(file, episode_columns):
+            if len(r["tasks"]) != 1 or r["tasks"][0] not in texts:
+                continue
+            row = {"episode_index": r["episode_index"], "tasks": r["tasks"], "length": r["length"]}
+            for key in video_cameras:
+                for field in ("chunk_index", "file_index", "from_timestamp", "to_timestamp"):
+                    column = f"videos/{key}/{field}"
+                    if column in r:
+                        row[column] = r[column]
+            episodes.append(row)
     episodes.sort(key=lambda r: r["episode_index"])
     if not episodes or len({r["episode_index"] for r in episodes}) != len(episodes):
         raise ValueError("Missing or duplicate episodes")
@@ -442,7 +636,7 @@ def preprocess(source=DATASET, cache="runs/libero_cache", image_size=96, task_te
                 status = "missing" if count == 0 else "short" if count < length else "excess"
                 bad.append(f"{i}: {count}/{length} ({status})")
         if bad:
-            raise ValueError(f"Spatial episode frame count mismatch {stage} (episode: found/expected): " + "; ".join(bad))
+            raise ValueError(f"Episode frame count mismatch {stage} (episode: found/expected): " + "; ".join(bad))
 
     # Episode metadata has unreliable data/file_index values. Discover source files
     # using scalar column projection only; unrelated suites need no image reads.
@@ -455,31 +649,37 @@ def preprocess(source=DATASET, cache="runs/libero_cache", image_size=96, task_te
                 if i not in by_id:
                     continue
                 if tasks.get(r["task_index"]) != by_id[i]["tasks"][0]:
-                    raise ValueError(f"Task mismatch for Spatial episode {i} in {file}")
+                    raise ValueError(f"Task mismatch for episode {i} in {file}")
                 found[i] = found.get(i, 0) + 1
                 counts[i] = counts.get(i, 0) + 1
         if found:
             files[file] = found
     validate_counts(counts, "before decoding")
-    identity = dict(version=2, source=remote.root if remote else str(source.resolve()), image_size=image_size, frames=offset,
-                    tasks=texts, episodes=episodes, seed=seed,
+    # LIBERO 老缓存保持 version 2 的 identity 内容不变，已建好的 2.7 GB 缓存不必重建；
+    # 通用数据集用 version 3，把相机/维度也写进 identity，配置一变就不会误用旧缓存。
+    identity = dict(version=2 if libero else 3, source=remote.root if remote else str(source.resolve()),
+                    image_size=image_size, frames=offset, tasks=texts, episodes=episodes, seed=seed,
                     files={p: {"bytes": remote.fs.size(remote.root + p)} if remote else
                            {"bytes": (source / p).stat().st_size, "mtime_ns": (source / p).stat().st_mtime_ns} for p in files})
-    needed = sum(np.dtype(d).itemsize * math.prod(s) for d, s in array_specs(offset, image_size).values())
+    if not libero:
+        identity.update(cameras=camera_keys, state_dim=state_dim, action_dim=action_dim, videos=videos)
+    specs = array_specs(offset, image_size, len(camera_keys), state_dim, action_dim)
+    num_cameras = len(camera_keys)
+    needed = sum(np.dtype(d).itemsize * math.prod(s) for d, s in specs.values())
     path = cache / "manifest.json"
     manifest = None
     if path.exists():
         manifest = json.loads(path.read_text())
         if manifest["identity"] != identity:
             raise ValueError("Cache configuration/source changed; choose another --cache")
-        for name, (dtype, shape) in array_specs(offset, image_size).items():
+        for name, (dtype, shape) in specs.items():
             if (cache / f"{name}.bin").stat().st_size != np.dtype(dtype).itemsize * math.prod(shape):
                 raise ValueError(f"Incomplete cache allocation: {name}")
         if manifest.get("complete"):
-            return manifest
+            return refresh_norm(cache, manifest, open_arrays(cache, manifest))
     # Account for physical blocks already allocated by an interrupted build, not
     # sparse file lengths. A resume must not require room for a second cache.
-    allocated = sum((cache / f"{k}.bin").stat().st_blocks * 512 for k in array_specs(offset, image_size)) if manifest else 0
+    allocated = sum((cache / f"{k}.bin").stat().st_blocks * 512 for k in specs) if manifest else 0
     required = max(0, needed - allocated) + 2**30
     parent = cache
     while not parent.exists():
@@ -490,45 +690,82 @@ def preprocess(source=DATASET, cache="runs/libero_cache", image_size=96, task_te
                          f"(cache {needed:,}, already allocated {allocated:,}, plus 1 GiB); have {free:,}")
     cache.mkdir(parents=True, exist_ok=True)
     if manifest is None:
-        for name, (dtype, shape) in array_specs(offset, image_size).items():
+        for name, (dtype, shape) in specs.items():
             with (cache / f"{name}.bin").open("wb") as f:
                 f.truncate(np.dtype(dtype).itemsize * math.prod(shape))
-        manifest = dict(identity=identity, frames=offset, image_size=image_size, completed_files=[], complete=False)
+        manifest = dict(identity=identity, frames=offset, image_size=image_size, completed_files=[], complete=False,
+                        num_cameras=num_cameras, state_dim=state_dim, action_dim=action_dim,
+                        tasks=texts, cameras=camera_keys)
         atomic_json(path, manifest)
     arrays = open_arrays(cache, manifest, "r+")
     seen, decoded = np.zeros(offset, dtype=bool), {}
+
+    def put(r, frames=None):
+        """把一帧写进缓存数组，返回 episode_index（计数由调用方做）。"""
+        ep = by_id[r["episode_index"]]
+        frame = r["frame_index"]
+        if not 0 <= frame < ep["length"] or r["task_index"] not in selected or tasks[r["task_index"]] != ep["tasks"][0]:
+            raise ValueError(f"Invalid frame/task for episode {r['episode_index']} in {file}")
+        index = ep["offset"] + frame
+        if seen[index]:
+            raise ValueError(f"Duplicate frame {frame} for episode {r['episode_index']} in {file}")
+        if image_cameras:
+            images = np.stack([decode_image(r[c], image_size) for c in image_cameras])
+        else:
+            images = np.stack([frames[c][frame] for c in video_cameras])
+        arrays["images"][index], arrays["state"][index], arrays["actions"][index] = images, r["observation.state"], r["action"]
+        arrays["episode"][index], arrays["task"][index], arrays["frame"][index] = r["episode_index"], selected[r["task_index"]], frame
+        seen[index] = True
+        decoded[r["episode_index"]] = decoded.get(r["episode_index"], 0) + 1
+        return r["episode_index"]
+
     for file in files:
         completed = file in manifest["completed_files"]
-        file_decoded = {}
-        columns = ["episode_index", "frame_index", "task_index"]
-        if not completed:
-            columns += [*CAMERAS, "observation.state", "action"]
-        # Reconstruct seen frames for committed files without decoding them again.
-        for batch in batches(file, columns, download=not completed):
-            for r in batch.to_pylist():
-                ep = by_id.get(r["episode_index"])
-                if ep is None:
-                    continue
-                frame = r["frame_index"]
-                if not 0 <= frame < ep["length"] or r["task_index"] not in selected or tasks[r["task_index"]] != ep["tasks"][0]:
-                    raise ValueError(f"Invalid frame/task for Spatial episode {r['episode_index']} in {file}")
-                index = ep["offset"] + frame
-                if seen[index]:
-                    raise ValueError(f"Duplicate frame {frame} for Spatial episode {r['episode_index']} in {file}")
-                if not completed:
-                    arrays["images"][index] = np.stack([decode_image(r[c], image_size) for c in CAMERAS])
-                    arrays["state"][index], arrays["actions"][index] = r["observation.state"], r["action"]
-                    arrays["episode"][index], arrays["task"][index], arrays["frame"][index] = r["episode_index"], selected[r["task_index"]], frame
-                seen[index] = True
-                decoded[r["episode_index"]] = decoded.get(r["episode_index"], 0) + 1
-                file_decoded[r["episode_index"]] = file_decoded.get(r["episode_index"], 0) + 1
-            if not completed:
+        counts_touched = {}
+        if completed:
+            # Reconstruct seen frames for committed files without decoding them again.
+            for batch in batches(file, ["episode_index", "frame_index"]):
+                for r in batch.to_pylist():
+                    ep = by_id.get(r["episode_index"])
+                    if ep is None:
+                        continue
+                    index = ep["offset"] + r["frame_index"]
+                    if seen[index]:
+                        raise ValueError(f"Duplicate frame {r['frame_index']} for episode {r['episode_index']} in {file}")
+                    seen[index] = True
+                    decoded[r["episode_index"]] = decoded.get(r["episode_index"], 0) + 1
+                    counts_touched[r["episode_index"]] = counts_touched.get(r["episode_index"], 0) + 1
+            validate_counts(counts_touched, f"after decoding {file}", files[file])
+            continue
+        columns = ["episode_index", "frame_index", "task_index", "observation.state", "action", *image_cameras]
+        if image_cameras:
+            # 逐批解码：图像列很占内存，不能整文件缓存
+            for batch in batches(file, columns, download=True):
+                for r in batch.to_pylist():
+                    episode_index = put(r)
+                    counts_touched[episode_index] = counts_touched.get(episode_index, 0) + 1
                 # Bound resident image pages even when a source file is large.
                 arrays["images"].flush()
                 release_pages(arrays["images"])
-        validate_counts(file_decoded, f"after decoding {file}", files[file])
-        if completed:
-            continue
+        else:
+            # 先把标量列读进来按 episode 分组，再一段段解 mp4（一集一释放，峰值只有一集）
+            rows = []
+            for batch in batches(file, columns, download=True):
+                rows.extend(batch.to_pylist())
+            grouped = {}
+            for r in rows:
+                if r["episode_index"] in by_id:
+                    grouped.setdefault(r["episode_index"], []).append(r)
+            del rows
+            for episode_index, items in grouped.items():
+                frames = decode_episode_videos(by_id[episode_index], source, image_size, video_shape, video_cameras)
+                for r in items:
+                    put(r, frames)
+                    counts_touched[episode_index] = counts_touched.get(episode_index, 0) + 1
+                del frames
+                arrays["images"].flush()
+                release_pages(arrays["images"])
+        validate_counts(counts_touched, f"after decoding {file}", files[file])
         for a in arrays.values():
             a.flush()
             release_pages(a)
@@ -540,15 +777,20 @@ def preprocess(source=DATASET, cache="runs/libero_cache", image_size=96, task_te
     rng, val_episodes = np.random.default_rng(seed), []
     for text in texts:
         ids = [r["episode_index"] for r in episodes if r["tasks"] == [text]]
+        if not ids:
+            continue
         if len(ids) < 2:
             raise ValueError("Need >=2 episodes per task for held-out validation")
         val_episodes.extend(rng.permutation(ids)[:max(1, round(.05 * len(ids)))].tolist())
     train = ~np.isin(arrays["episode"], val_episodes)
-    stats = {key: fit_norm(arrays[array][train]) for key, array in (("state", "state"), ("action", "actions"))}
+    stats = {key: fit_norm(arrays[array][train], 0.0 if libero else NORM_FLOOR_FRAC)
+             for key, array in (("state", "state"), ("action", "actions"))}
     if not all(np.isfinite(arrays[k]).all() for k in ("state", "actions")):
         raise ValueError("Nonfinite state/action data")
     manifest.update(complete=True, val_episodes=val_episodes, norm=stats, tokenizer=tokenizer(texts),
-                    cache_bytes=needed, normalization="train-episode q01/q99; no gripper inversion", orientation="LeRobot canonical; no additional flip")
+                    num_cameras=num_cameras, state_dim=state_dim, action_dim=action_dim,
+                    cache_bytes=needed, normalization=NORM_SCHEME,
+                    orientation="LeRobot canonical; no additional flip")
     manifest["fingerprint"] = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     atomic_json(path, manifest)
     return manifest
@@ -561,6 +803,7 @@ class Batches:
         if not self.meta["complete"]:
             raise ValueError("Run --preprocess first")
         self.arrays = open_arrays(cache, self.meta)
+        self.meta = refresh_norm(cache, self.meta, self.arrays)
         self.horizon, self.rng = horizon, np.random.default_rng(seed)
         val = np.isin(self.arrays["episode"], self.meta["val_episodes"])
         self.indices = {"train": np.flatnonzero(~val), "val": np.flatnonzero(val)}
@@ -610,6 +853,30 @@ def update_ema(ema, model, decay):
     for name, param in model.named_parameters():
         if param.requires_grad:
             ema[name].lerp_(param.detach(), 1 - decay)
+
+
+def resolve_vision_source(runs: Path, spec: str, image_size: int) -> Path:
+    """把 --init-vision 的取值解析成一个真实文件。"""
+    if spec != "auto":
+        path = Path(spec)
+        if not path.exists():
+            raise FileNotFoundError(f"--init-vision 指向的文件不存在：{path}")
+        return path
+    best = None
+    for cand in runs.parent.glob("*/vision_distilled.pt"):
+        sidecar = cand.with_suffix(".json")
+        if sidecar.exists():
+            size = int(json.loads(sidecar.read_text()).get("image_size") or -1)
+        else:
+            size = int(torch.load(cand, map_location="cpu", weights_only=True)
+                       .get("config", {}).get("image_size") or -1)
+        if size == image_size and (best is None or cand.stat().st_mtime > best.stat().st_mtime):
+            best = cand
+    if best is None:
+        raise FileNotFoundError(
+            f"{runs.parent} 下找不到 image_size={image_size} 的 vision_distilled.pt；"
+            "先跑一次带蒸馏的训练（会顺带导出这个文件）")
+    return best
 
 
 def save_checkpoint(path, model, opt, phase, step, meta, settings, rng, head=None, ema=None, muon=None):
@@ -666,6 +933,9 @@ class TinyPolicy(nn.Module):
             texts = spatial_tasks()  # Benchmark order, independent of --tasks selection.
             self.wrong_text = dict(zip(texts, texts[1:] + texts[:1]))
         self.model = MicroVLA(Config(**ckpt["config"])).to(device).eval()
+        if self.model.config.num_cameras != len(CAMERAS):
+            raise ValueError(f"该 checkpoint 是 {self.model.config.num_cameras} 路相机，"
+                             "LIBERO rollout 适配器只支持 2 路；真机数据请走自己的部署脚本")
         self.model.load_state_dict({**ckpt["model"], **(ckpt.get("ema") or {})})
         self.norm, self.tok = ckpt["norm"], ckpt["tokenizer"]
         self.config = SimpleNamespace(chunk_size=self.model.config.horizon, max_action_dim=7,
@@ -751,6 +1021,10 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--init-vision", metavar="PATH",
+                        help="复用已蒸馏的视觉塔：vision_distilled.pt / 任一含 vision.* 的 ckpt，"
+                             "或 auto（在 --runs 的兄弟目录里找同 image_size 的那份）。"
+                             "配 --distill-steps 0 就等于跳过蒸馏。默认不启用。")
     parser.add_argument("--logger", choices=("tensorboard", "wandb", "none"), default="tensorboard")
     parser.add_argument("--wandb-project", default="microvla")
     parser.add_argument("--wandb-run-name")
@@ -772,8 +1046,17 @@ def main():
     torch.set_num_threads(4)
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
+    if device.type == "cuda":
+        # 不带显卡参数的 torch.cuda 调用（显存统计、empty_cache、随机数状态的存取）都作用在“当前设备”上，
+        # 而当前设备默认是 0 号卡，传 --device cuda:N 并不会改它。
+        torch.cuda.set_device(device)
     data = Batches(args.cache, args.horizon, args.seed)
-    c = Config(image_size=data.meta["image_size"], num_cameras=2, vocab_size=len(data.meta["tokenizer"]["vocab"]), horizon=args.horizon, state_dim=8, action_dim=7)
+    num_cameras, state_dim, action_dim = cache_dims(data.meta)
+    c = Config(image_size=data.meta["image_size"], num_cameras=num_cameras, vocab_size=len(data.meta["tokenizer"]["vocab"]),
+               horizon=args.horizon, state_dim=state_dim, action_dim=action_dim)
+    print(json.dumps(dict(cache=dict(frames=data.meta["frames"], image_size=data.meta["image_size"],
+                                     cameras=num_cameras, state_dim=state_dim, action_dim=action_dim,
+                                     tasks=list(data.meta["identity"]["tasks"]))), ensure_ascii=False), flush=True)
     settings = {k: getattr(args, k) for k in ("steps", "distill_steps", "batch_size", "distill_batch_size", "lr", "seed", "ema", "color_jitter", "optimizer")}
     path = args.runs / "latest.pt"
     ckpt = torch.load(path, map_location="cpu", weights_only=True) if args.resume and path.exists() else None
@@ -785,6 +1068,22 @@ def main():
         raise ValueError("Resume configuration/cache differs from checkpoint")
     args.runs.mkdir(parents=True, exist_ok=True)
     model = MicroVLA(c).to(device)
+    if args.init_vision:
+        src = resolve_vision_source(args.runs, args.init_vision, c.image_size)
+        blob = torch.load(src, map_location="cpu", weights_only=True)
+        vision = blob.get("vision") or {k: v for k, v in blob.get("model", {}).items()
+                                        if k.startswith("vision.")}
+        want = {k: tuple(v.shape) for k, v in model.state_dict().items() if k.startswith("vision.")}
+        if not vision:
+            raise ValueError(f"{src} 里没有 vision.* 权重")
+        missing = [k for k in want if k not in vision]
+        shape_bad = [k for k, v in vision.items() if k in want and tuple(v.shape) != want[k]]
+        if missing or shape_bad:
+            raise ValueError(f"{src} 与当前视觉塔不兼容（image_size={c.image_size}）："
+                             f"缺 {missing[:3]} / 形状不符 {shape_bad[:3]}")
+        model.load_state_dict(vision, strict=False)
+        print(json.dumps(dict(init_vision=str(src), tensors=len(vision),
+                              image_size=c.image_size, distill_steps=args.distill_steps)), flush=True)
     # Only block-internal matrices: attention, MLPs and adaptive norm modulation.
     # Embeddings and boundary projections (including vision.project) stay AdamW.
     muon_params = [p for name, p in model.named_parameters() if args.optimizer == "muon"
@@ -833,8 +1132,8 @@ def main():
                 if args.color_jitter:
                     images = color_jitter(images)
                 if phase == "distill":
-                    # One random camera per frame; both cameras share the ViT.
-                    images = images[torch.arange(size, device=device), torch.randint(2, (size,), device=device)]
+                    # One random camera per frame; all cameras share the ViT.
+                    images = images[torch.arange(size, device=device), torch.randint(c.num_cameras, (size,), device=device)]
                     with torch.no_grad(), autocast(device):
                         x = F.interpolate(images.float().div(127.5).sub(1), size=c.image_size * 2, mode="bilinear", align_corners=False)
                         target = teacher(pixel_values=x.to(next(teacher.parameters()).dtype), interpolate_pos_encoding=True).last_hidden_state.float()
@@ -862,7 +1161,7 @@ def main():
                     rate = (step - first + 1) / (time.perf_counter() - start)
                     print(json.dumps(dict(phase=phase, step=step, loss=value, steps_per_s=rate, eta_minutes=(total-step)/rate/60,
                         peak_ram_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
-                        peak_vram_mb=torch.cuda.max_memory_allocated() / 2**20 if device.type == "cuda" else None)), flush=True)
+                        peak_vram_mb=torch.cuda.max_memory_allocated(device) / 2**20 if device.type == "cuda" else None)), flush=True)
                 snapshot = phase == "train" and args.save_every > 0 and step % args.save_every == 0
                 if step % 250 == 0 or step == total or snapshot:
                     if phase == "train" and (step % 250 == 0 or step == total):
@@ -876,6 +1175,17 @@ def main():
                     if snapshot:
                         save_checkpoint(args.runs / f"step_{step}.pt", model, opt, phase, step, data.meta, settings, data.rng, head, ema, muon)
                     save_checkpoint(path, model, opt, phase, step, data.meta, settings, data.rng, head, ema, muon)
+            if phase == "distill" and total:
+                export = args.runs / "vision_distilled.pt"
+                torch.save(dict(vision={k: v for k, v in model.state_dict().items()
+                                        if k.startswith("vision.")},
+                                config=asdict(model.config), image_size=c.image_size,
+                                cache_fingerprint=data.meta["fingerprint"], steps=total), export)
+                export.with_suffix(".json").write_text(json.dumps(
+                    dict(image_size=int(c.image_size), steps=int(total), width=int(c.width),
+                         horizon=int(c.horizon), cache_fingerprint=data.meta["fingerprint"],
+                         created=time.strftime("%Y-%m-%d %H:%M:%S")), ensure_ascii=False))
+                print(json.dumps(dict(vision_distilled=str(export), steps=total)), flush=True)
             del teacher, head, opt, muon, optimizers, params
             if device.type == "cuda":
                 torch.cuda.empty_cache()
