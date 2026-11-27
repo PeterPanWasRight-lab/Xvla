@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · 控制台</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{background:var(--bg);color:var(--fg);font:13.5px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 24px 56px}
+  header{display:flex;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.3px}
+  header h1 span{color:var(--accent)}
+  header .sub{color:var(--fg3);font-size:12px}
+  .badges{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .badge{display:inline-flex;gap:6px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:3px 8px}
+  .badge b{color:var(--fg);font-weight:600}
+  .badge.warn{border-color:#5a4a1e;color:var(--warn)}
+
+  .hero{padding:26px 0 8px}
+  .hero h2{font-size:22px;margin:0 0 8px;font-weight:600;letter-spacing:.2px}
+  .hero p{margin:0;color:var(--fg2);max-width:780px}
+  .hero code{font-family:var(--mono);font-size:12px;background:var(--bg3);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+
+  .facts{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0 26px}
+  .fact{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .fact .k{font-size:11px;color:var(--fg3);letter-spacing:.06em;text-transform:uppercase}
+  .fact .v{font-size:21px;font-weight:600;font-family:var(--mono);margin-top:4px}
+  .fact .n{font-size:11.5px;color:var(--fg3);margin-top:2px;line-height:1.45}
+
+  h3{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);margin:30px 0 12px}
+
+  .cards{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  .card{display:block;text-decoration:none;color:inherit;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:20px 22px;transition:border-color .15s,transform .15s}
+  .card:hover{border-color:#3d4a63;transform:translateY(-1px)}
+  .card .top{display:flex;align-items:center;gap:10px}
+  .card .ico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:#1b2740;color:var(--accent);font-size:15px}
+  .card.b .ico{background:#16302a;color:var(--accent2)}
+  .card.c .ico{background:#2a2417;color:var(--warn)}
+  .card h4{margin:0;font-size:15px;font-weight:600}
+  .card .desc{color:var(--fg2);margin:10px 0 14px;font-size:12.5px;min-height:40px}
+  .card .meta{display:flex;gap:8px;flex-wrap:wrap}
+  .card .go{margin-left:auto;color:var(--fg3);font-family:var(--mono);font-size:12px}
+  .card:hover .go{color:var(--accent)}
+
+  .panel{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .gpu{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;margin:9px 0;font-family:var(--mono);font-size:11.5px}
+  .gpu .bar{height:6px;background:#232833;border-radius:3px;overflow:hidden}
+  .gpu .bar i{display:block;height:100%;background:var(--accent)}
+  .gpu .bar i.hot{background:var(--err)}
+  .gpu .nm{color:var(--fg2);white-space:nowrap}
+  table.mini{width:100%;border-collapse:collapse;font-size:12px}
+  table.mini td{padding:5px 0;color:var(--fg2);vertical-align:top}
+  table.mini td:first-child{color:var(--fg3);white-space:nowrap;padding-right:12px;font-family:var(--mono);font-size:11.5px}
+  table.mini td:last-child{color:var(--fg)}
+  .runs{margin-top:8px}
+  .runrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:7px 0;border-bottom:1px solid #20242e;font-family:var(--mono);font-size:11.5px;color:var(--fg2);align-items:center}
+  .runrow:last-child{border-bottom:0}
+  .runrow .nm{color:var(--fg);text-decoration:none}
+  .runrow .nm:hover{color:var(--accent)}
+  .pill{font-family:var(--mono);font-size:10.5px;border-radius:4px;padding:1px 6px;border:1px solid var(--line);color:var(--fg3)}
+  .pill.live{color:#0d1a10;background:var(--accent2);border-color:var(--accent2);font-weight:600}
+  .muted{color:var(--fg3);font-size:12px}
+  footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);color:var(--fg3);font-size:11.5px;display:flex;gap:18px;flex-wrap:wrap;font-family:var(--mono)}
+  @media (max-width:900px){.facts{grid-template-columns:repeat(2,1fr)}.cards,.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Xvla<span> · </span>microVLA 控制台</h1>
+    <span class="sub">10.5M 参数 pi0.5 缩微复刻 · LIBERO</span>
+    <div class="badges" id="badges"><span class="badge">加载中…</span></div>
+  </header>
+
+  <section class="hero">
+    <h2>一个入口，两件事：看数据，训模型。</h2>
+    <p>整套流程跑在 4×RTX A6000 上，数据是本地 <code>libero_src</code>（LeRobot v3 格式）。
+       训练用的是仓库自带的 <code>train.py</code>，不改它一行代码 —— 控制台只负责拼参数、拉进程、读它自己打印的 JSON 进度。</p>
+  </section>
+
+  <div class="facts" id="facts"></div>
+
+  <h3>功能</h3>
+  <div class="cards">
+    <a class="card a" href="/datasets">
+      <div class="top">
+        <div class="ico">▤</div>
+        <h4>数据集浏览器</h4>
+        <span class="go">打开 →</span>
+      </div>
+      <div class="desc">自动识别项目内的 LeRobot v3 数据集，按 episode 播放双相机画面，逐帧查看全部字段（含 timestamp、state/action 每一维）与曲线。</div>
+      <div class="meta" id="card-ds"><span class="pill">读取中…</span></div>
+    </a>
+    <a class="card b" href="/train">
+      <div class="top">
+        <div class="ico">▶</div>
+        <h4>训练控制台</h4>
+        <span class="go">打开 →</span>
+      </div>
+      <div class="desc">选数据集、调超参数（带推荐值与三套预设）、跑预检、启停训练，实时看 loss / val loss / 步速曲线与日志。</div>
+      <div class="meta" id="card-train"><span class="pill">读取中…</span></div>
+    </a>
+    <a class="card c" href="/robot">
+      <div class="top">
+        <div class="ico">◉</div>
+        <h4>HS 真机状态</h4>
+        <span class="go">打开 →</span>
+      </div>
+      <div class="desc">三路奥比中光画面、双臂关节角与末端位姿、六维力矩、夹爪与灵巧手开合/卡阻状态。只读采集，采样周期可调。</div>
+      <div class="meta" id="card-robot"><span class="pill">读取中…</span></div>
+    </a>
+    <a class="card b" href="/infer">
+      <div class="top">
+        <div class="ico">⊕</div>
+        <h4>推理控制台</h4>
+        <span class="go">打开 →</span>
+      </div>
+      <div class="desc">自动扫描 runs/ 下训好的 checkpoint，选数据缓存做开环动作块评估：逐集 / 逐维 / 逐步 L2 误差，预测 vs 真值曲线图。</div>
+      <div class="meta" id="card-infer"><span class="pill">读取中…</span></div>
+    </a>
+    <a class="card c" href="/collect">
+      <div class="top">
+        <div class="ico">⦿</div>
+        <h4>数据采集</h4>
+        <span class="go">打开 →</span>
+      </div>
+      <div class="desc">采集后端（与控制链路分离）：任务文本、初始位姿就位、可调采样周期、图像裁剪，一键开始/暂停/停止，直接落盘 LeRobot v3（mp4+parquet），训完即可在训练页选它。</div>
+      <div class="meta" id="card-collect"><span class="pill">读取中…</span></div>
+    </a>
+  </div>
+
+  <h3>机器状态</h3>
+  <div class="two">
+    <div class="panel">
+      <div style="display:flex;align-items:center"><strong style="font-size:12.5px">GPU</strong><span class="muted" style="margin-left:auto" id="gpu-note">—</span></div>
+      <div id="gpu-list" style="margin-top:6px"></div>
+      <div class="muted" style="margin-top:10px;font-size:11.5px" id="disk-line">—</div>
+    </div>
+    <div class="panel">
+      <strong style="font-size:12.5px">训练缓存</strong>
+      <table class="mini" id="cache-table" style="margin-top:8px"></table>
+      <div class="muted" style="margin-top:8px;font-size:11.5px">缓存由 <code style="font-family:var(--mono)">--preprocess --stream</code> 生成，训练时按 <code style="font-family:var(--mono)">--image-size</code> 自动选用。</div>
+    </div>
+  </div>
+
+  <h3>最近运行</h3>
+  <div class="panel runs" id="run-list"><div class="muted">读取中…</div></div>
+
+  <footer>
+    <span>repo: /home/gm/data/Xvla</span>
+    <span>venv: torch 2.14.1+cu126</span>
+    <span>数据: libero_src 子集 433/1693 ep</span>
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 2) => (v === null || v === undefined ? "—" : (typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : String(v)));
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+
+async function loadSystem() {
+  try {
+    const s = await getJSON("/api/system");
+    const free = s.gpus.filter((g) => g.used_mb < 2000).length;
+    $("badges").innerHTML = [
+      ["GPU 空闲", `${free}/${s.gpus.length}`],
+      ["磁盘", `${s.disk.free_gb} GB 可用`],
+      ["教师模型", s.teacher_local ? "本地就绪" : "缺失"],
+    ].map(([k, v], i) => `<span class="badge ${i === 1 && s.disk.free_gb < 20 ? "warn" : ""}">${k}<b>${v}</b></span>`).join("");
+
+    $("gpu-list").innerHTML = s.gpus.map((g) => {
+      const pct = Math.round(100 * g.used_mb / g.total_mb);
+      return `<div class="gpu"><span class="nm">${g.index} · ${g.name.replace("NVIDIA ", "")}</span>
+        <span class="bar"><i class="${pct > 50 ? "hot" : ""}" style="width:${Math.max(1, pct)}%"></i></span>
+        <span>${g.used_mb} MiB · ${g.util}%</span></div>`;
+    }).join("") || '<div class="muted">nvidia-smi 无输出</div>';
+    $("gpu-note").textContent = `${s.gpus.length} 卡 · 阈值 2000 MiB 视为空闲`;
+    $("disk-line").textContent = `/home/gm/data 已用 ${s.disk.used_pct}%，剩余 ${s.disk.free_gb} GB / ${s.disk.total_gb} GB`;
+    $("cache-table").innerHTML = s.caches.map((c) =>
+      `<tr><td>${c.path}</td><td>${c.image_size} px · ${c.frames} 帧 · ${c.gb} GB${c.complete ? "" : " · 未完成"}</td></tr>`
+    ).join("") || '<tr><td>—</td><td>没有缓存目录</td></tr>';
+  } catch (e) {
+    $("badges").innerHTML = `<span class="badge warn">系统状态读取失败：${e.message}</span>`;
+  }
+}
+
+async function loadDatasets() {
+  try {
+    const { datasets } = await getJSON("/api/datasets");
+    const d = datasets[0];
+    $("card-ds").innerHTML = d
+      ? `<span class="pill">${d.id}</span><span class="pill">${d.total_episodes} ep</span><span class="pill">${d.total_frames} 帧</span><span class="pill">${d.cameras.length} 相机</span><span class="pill">${d.fps} fps</span>`
+      : '<span class="pill">未识别到数据集</span>';
+    $("facts").innerHTML = [
+      ["识别到的数据集", d ? d.total_episodes : "—", d ? `${d.id} · ${d.total_frames} 帧 / ${d.data_files} 文件` : "需要 meta/info.json"],
+      ["state / action 维度", d ? `${d.state_dim} / ${d.action_dim}` : "—", "8 维状态（256 bin 离散化）+ 7 维动作"],
+      ["模型规模", "10.5M", "vision 1.9M · prefix 5.7M · expert 2.3M"],
+      ["复现成绩", "92%", "盲测 init 20–29，Wilson 95% 85.0–95.9"],
+    ].map(([k, v, n]) => `<div class="fact"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`).join("");
+  } catch (e) {
+    $("card-ds").innerHTML = `<span class="pill">读取失败：${e.message}</span>`;
+  }
+}
+
+async function loadRuns() {
+  try {
+    const { runs, active } = await getJSON("/api/train/runs");
+    $("card-train").innerHTML = active
+      ? `<span class="pill live">训练中</span><span class="pill">${active.run}</span><span class="pill">${active.progress?.overall_pct ?? 0}%</span>`
+      : `<span class="pill">空闲</span><span class="pill">${runs.length} 个历史 run</span><span class="pill">推荐 128px / 10k / bs64</span>`;
+    $("run-list").innerHTML = runs.slice(0, 6).map((r) => {
+      const steps = Object.entries(r.steps || {}).map(([k, v]) => `<span class="pill">${k.split("/")[0]} ${v}</span>`).join("");
+      const t = new Date(r.mtime * 1000).toLocaleString("zh-CN", { hour12: false });
+      return `<div class="runrow">
+        <a class="nm" href="/train?run=${encodeURIComponent(r.name)}">${r.name}</a>
+        <span>${steps || "—"}</span>
+        <span>${r.running ? '<span class="pill live">训练中</span>' : `<span class="pill">${t}</span>`}</span>
+      </div>`;
+    }).join("") || '<div class="muted">还没有训练记录</div>';
+  } catch (e) {
+    $("run-list").innerHTML = `<div class="muted">读取失败：${e.message}</div>`;
+  }
+}
+
+async function loadRobot() {
+  try {
+    const h = await getJSON("/api/robot/health");
+    const st = await getJSON("/api/robot/state");
+    const cams = (st.cameras || []).filter((c) => c.state === "streaming").length;
+    const total = (st.cameras || []).length;
+    const errs = (st.errors || []).length;
+    $("card-robot").innerHTML = [
+      `<span class="pill ${h.connected ? "live" : ""}">${h.connected ? "控制器在线" : "控制器断开"}</span>`,
+      `<span class="pill">${st.fast_hz ? st.fast_hz.toFixed(0) + " Hz" : "—"}</span>`,
+      `<span class="pill">相机 ${cams}/${total}</span>`,
+      `<span class="pill">${h.allow_motion ? "运动已启用" : "只读"}</span>`,
+      errs ? `<span class="pill">${errs} 项异常</span>` : "",
+    ].join("");
+  } catch (e) {
+    $("card-robot").innerHTML = `<span class="pill">状态桥不可达</span><span class="pill">gm-OMEN:8010</span>`;
+  }
+}
+
+async function loadInfer() {
+  try {
+    const d = await getJSON("/api/infer/checkpoints");
+    const st = d.status || {};
+    $("card-infer").innerHTML = st.running
+      ? `<span class="pill live">推理中</span><span class="pill">${st.done ?? 0}/${st.total ?? 0} 窗口</span>`
+      : `<span class="pill">${(d.checkpoints || []).length} 个 checkpoint</span><span class="pill">${(d.caches || []).length} 份缓存</span><span class="pill">空闲</span>`;
+  } catch (e) {
+    $("card-infer").innerHTML = `<span class="pill">读取失败：${e.message}</span>`;
+  }
+}
+
+async function loadCollect() {
+  try {
+    const st = await getJSON("/api/collector/episode/status").catch(() => null);
+    const d = await getJSON("/api/collector/datasets").catch(() => ({ datasets: [] }));
+    const eps = (d.datasets || []).reduce((a, r) => a + (r.episodes || 0), 0);
+    $("card-collect").innerHTML = st && st.state && st.state !== "idle"
+      ? `<span class="pill live">采集中</span><span class="pill">ep${st.episode_index} · ${st.frames ?? 0} 帧</span>`
+      : `<span class="pill">${(d.datasets || []).length} 个数据集</span><span class="pill">${eps} 集</span><span class="pill">空闲</span>`;
+  } catch (e) {
+    $("card-collect").innerHTML = `<span class="pill">采集后端不可达</span>`;
+  }
+}
+
+loadSystem(); loadDatasets(); loadRuns(); loadRobot(); loadInfer(); loadCollect();
+setInterval(() => { loadSystem(); loadRuns(); loadInfer(); loadCollect(); }, 8000);
+setInterval(loadRobot, 4000);
+</script>
+</body>
+</html>

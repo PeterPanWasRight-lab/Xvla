@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · 数据集浏览器</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow:hidden}
+  .app{display:grid;grid-template-columns:272px minmax(0,1fr) 336px;grid-template-rows:44px minmax(0,1fr);height:100%}
+
+  header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  header h1{font-size:13px;font-weight:600;letter-spacing:.3px;margin:0;color:var(--fg)}
+  header h1 span{color:var(--accent)}
+  select,button,input{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;outline:none}
+  select{padding:5px 8px;max-width:340px}
+  select:focus,input:focus{border-color:var(--accent)}
+  button{cursor:pointer;padding:5px 10px}
+  button:hover{background:#252a35;border-color:#3a4150}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#08111f;font-weight:600}
+  button.primary:hover{filter:brightness(1.08)}
+  .badges{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .badge{display:inline-flex;gap:5px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:2px 7px}
+  .badge b{color:var(--fg);font-weight:600}
+
+  aside{background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .side-head{padding:9px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+  .side-head .row{display:flex;gap:6px}
+  .side-head input{flex:1;padding:5px 8px;min-width:0}
+  .ep-list{flex:1;overflow:auto;padding:4px 0}
+  .ep{display:grid;grid-template-columns:34px 1fr auto;gap:8px;padding:5px 10px;cursor:pointer;border-left:2px solid transparent;align-items:baseline}
+  .ep:hover{background:#1b1f28}
+  .ep.active{background:#1e2a3d;border-left-color:var(--accent)}
+  .ep .n{font-family:var(--mono);font-size:11px;color:var(--fg3);text-align:right}
+  .ep .t{font-size:12px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ep.active .t{color:var(--fg)}
+  .ep .l{font-family:var(--mono);font-size:10.5px;color:var(--fg3)}
+
+  main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+  .views{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px;min-height:0}
+  /* 只有一路相机时别把画面挤在左半边、右边留一块黑 */
+  .views.one{grid-template-columns:1fr}
+  .view{position:relative;background:#05070a;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0}
+  /* 源图往往只有 128–256 px，面板却有好几百 px；用平滑放大，block 感太重像坏了 */
+  .view canvas{max-width:100%;max-height:100%;image-rendering:auto;display:block}
+  .view .tag{position:absolute;left:8px;top:7px;font-family:var(--mono);font-size:10.5px;color:#a9b4c6;background:rgba(5,7,10,.72);padding:2px 6px;border-radius:4px;border:1px solid #232936}
+  .view .hud{position:absolute;right:8px;top:7px;font-family:var(--mono);font-size:10.5px;color:#cfe3ff;background:rgba(5,7,10,.72);padding:2px 6px;border-radius:4px;border:1px solid #232936}
+
+  .transport{border-top:1px solid var(--line);padding:8px 12px 10px;background:var(--bg2);display:flex;flex-direction:column;gap:8px}
+  .transport .row{display:flex;align-items:center;gap:8px}
+  .scrub{flex:1;appearance:none;height:4px;border-radius:2px;background:#2a3040;outline:none}
+  .scrub::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:var(--accent);border:2px solid #0b1220;cursor:pointer}
+  .mono{font-family:var(--mono);font-size:11.5px;color:var(--fg2)}
+  .mono b{color:var(--fg)}
+
+  section.inspect{border-left:1px solid var(--line);background:var(--bg2);display:flex;flex-direction:column;min-height:0}
+  .tabs{display:flex;border-bottom:1px solid var(--line);flex:0 0 auto}
+  .tabs button{background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;padding:9px 12px;color:var(--fg3);font-size:12px}
+  .tabs button.on{color:var(--fg);border-bottom-color:var(--accent)}
+  .pane{flex:1;overflow:auto;padding:10px 12px;min-height:0}
+  .pane[hidden]{display:none}
+  table.fields{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px}
+  table.fields td{padding:3px 0;vertical-align:top}
+  table.fields td:first-child{color:var(--fg3);white-space:nowrap;padding-right:10px}
+  table.fields td:last-child{color:var(--fg);word-break:break-all}
+  table.fields tr.hl td{color:var(--accent)}
+  .sect{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);margin:14px 0 6px}
+  .sect:first-child{margin-top:0}
+  .chip{display:inline-block;font-family:var(--mono);font-size:10.5px;color:var(--fg2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin:0 4px 4px 0}
+  .plot{width:100%;background:#0b0e14;border:1px solid var(--line);border-radius:6px;display:block;margin-bottom:10px}
+  .legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-family:var(--mono);font-size:10.5px;color:var(--fg2);margin:-4px 0 10px}
+  .legend i{display:inline-block;width:9px;height:2px;vertical-align:middle;margin-right:4px}
+  .empty{color:var(--fg3);font-size:12px;padding:18px 4px;line-height:1.7}
+  .err{color:var(--err)}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#2a3040;border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a href="/" style="color:var(--fg3);text-decoration:none;font-size:12px;font-family:var(--mono);padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg3)" onmouseover="this.style.color='#e6e9ef'" onmouseout="this.style.color='#6b7484'">← 主页</a>
+    <h1>Xvla<span> · </span>数据集浏览器</h1>
+    <select id="dsSelect" title="自动识别到的数据集"></select>
+    <button id="reload" title="重新扫描">重新扫描</button>
+    <div class="badges" id="badges"></div>
+  </header>
+
+  <aside>
+    <div class="side-head">
+      <div class="row">
+        <input id="jump" type="number" min="1" placeholder="跳到第 x 个 episode（从 1 起）">
+        <button id="jumpBtn">跳转</button>
+      </div>
+      <div class="row">
+        <input id="filter" type="text" placeholder="筛选 episode / 任务描述">
+      </div>
+    </div>
+    <div class="ep-list" id="epList"></div>
+  </aside>
+
+  <main>
+    <div class="views">
+      <div class="view" id="view0"><canvas id="c0" width="256" height="256"></canvas><div class="tag">camera 0</div><div class="hud" id="hud0">—</div></div>
+      <div class="view" id="view1"><canvas id="c1" width="256" height="256"></canvas><div class="tag">camera 1</div><div class="hud" id="hud1">—</div></div>
+    </div>
+    <div class="transport">
+      <div class="row">
+        <button id="play" class="primary" style="width:64px">播放</button>
+        <button id="prev">◀ 帧</button>
+        <button id="next">帧 ▶</button>
+        <input id="scrub" class="scrub" type="range" min="0" max="0" value="0">
+        <span class="mono" id="pos">— / —</span>
+        <span class="mono" style="margin-left:8px">t = <b id="ts">—</b> s</span>
+        <select id="speed" style="padding:3px 6px">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+    </div>
+  </main>
+
+  <section class="inspect">
+    <div class="tabs">
+      <button class="on" data-tab="frame">当前帧字段</button>
+      <button data-tab="curves">曲线</button>
+      <button data-tab="schema">数据模式</button>
+    </div>
+    <div class="pane" id="pane-frame"><div class="empty">选择左侧任一 episode 开始。</div></div>
+    <div class="pane" id="pane-curves" hidden></div>
+    <div class="pane" id="pane-schema" hidden><div class="empty">—</div></div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  datasets: [], ds: null, episodes: [], ep: null,
+  frames: [], images: [], loadedImages: 0, idx: 0,
+  playing: false, speed: 1, lastTick: 0, loading: false, fetching: false,
+};
+
+// ---------------------------------------------------------------- 工具
+function fmt(v, digits = 4) {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "number") {
+    if (Number.isInteger(v)) return String(v);
+    return v.toFixed(digits).replace(/0+$/, "").replace(/\.$/, "");
+  }
+  return String(v);
+}
+function vec(v, digits = 4) {
+  if (!Array.isArray(v)) return fmt(v, digits);
+  return "[" + v.map((x) => fmt(x, digits)).join(", ") + "]";
+}
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+
+// ---------------------------------------------------------------- 数据集
+async function loadDatasets(selectId) {
+  const { datasets } = await getJSON("/api/datasets");
+  state.datasets = datasets;
+  const sel = $("dsSelect");
+  sel.innerHTML = "";
+  if (!datasets.length) {
+    sel.innerHTML = '<option>未识别到数据集</option>';
+    $("badges").innerHTML = '<span class="badge err">需要 meta/info.json + data/**/*.parquet</span>';
+    return;
+  }
+  for (const d of datasets) {
+    const o = document.createElement("option");
+    o.value = d.id;
+    o.textContent = `${d.id}  ·  ${d.total_episodes} ep / ${d.total_frames} 帧`;
+    sel.appendChild(o);
+  }
+  const pick = selectId && datasets.some((d) => d.id === selectId) ? selectId : datasets[0].id;
+  sel.value = pick;
+  // 记住当前数据集，刷新后还在同一份上（也方便直接分享 /datasets?ds=...）
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set("ds", pick);
+    history.replaceState(null, "", u);
+  } catch (_) { /* 无所谓 */ }
+  await selectDataset(pick);
+}
+
+function renderBadges(d) {
+  const b = [
+    ["robot", d.robot_type || "—"],
+    ["fps", fmt(d.fps)],
+    ["episodes", d.total_episodes],
+    ["frames", d.total_frames],
+    ["files", d.data_files],
+    ["cameras", d.cameras.length],
+    ["state", d.state_dim ?? "—"],
+    ["action", d.action_dim ?? "—"],
+    ["tasks", d.tasks],
+  ];
+  if (d.is_subset) b.push(["子集", `${d.total_episodes}/${d.declared_episodes}`]);
+  $("badges").innerHTML = b.map(([k, v]) => `<span class="badge">${k}<b>${v}</b></span>`).join("");
+}
+
+async function selectDataset(id) {
+  state.ds = state.datasets.find((d) => d.id === id);
+  renderBadges(state.ds);
+  renderSchema(state.ds);
+  // 相机路数在 summary 里就有，不必等第一帧回来才调版式
+  applyCameraLayout(state.ds.cameras || []);
+  $("epList").innerHTML = '<div class="empty" style="padding:10px">加载 episode 列表…</div>';
+  const data = await getJSON(`/api/episodes?ds=${encodeURIComponent(id)}`);
+  state.episodes = data.episodes;
+  renderEpisodes();
+  if (state.episodes.length) selectEpisode(state.episodes[0].episode_index);
+}
+
+let cameraCount = -1;
+// 1 路相机 → 单列铺满；2 路 → 并排。切换数据集时必须能来回切，别把 view1 永久藏掉。
+function applyCameraLayout(cams) {
+  const n = (cams || []).length;
+  if (n === cameraCount) return;
+  cameraCount = n;
+  const wrap = document.querySelector(".views");
+  const v1 = $("view1");
+  wrap.classList.toggle("one", n < 2);
+  v1.style.display = n >= 2 ? "" : "none";
+  document.querySelector("#view0 .tag").textContent = n ? (cams[0] || "camera 0")
+    : "该数据集没有图像 / 视频字段";
+  document.querySelector("#view1 .tag").textContent = cams[1] || "camera 1";
+  fitAll();
+}
+
+function renderEpisodes() {
+  const q = $("filter").value.trim().toLowerCase();
+  const list = state.episodes.filter((e) =>
+    !q || String(e.episode_index).includes(q) || (e.task || "").toLowerCase().includes(q));
+  const html = list.map((e) => `
+    <div class="ep ${state.ep && state.ep.episode_index === e.episode_index ? "active" : ""}"
+         data-ep="${e.episode_index}">
+      <span class="n">${e.ord + 1}</span>
+      <span class="t" title="${escapeHtml(e.task || "")}">${escapeHtml(e.task || "(无任务描述)")}</span>
+      <span class="l">${e.length}f</span>
+    </div>`).join("");
+  $("epList").innerHTML = html || '<div class="empty" style="padding:10px">没有匹配的 episode</div>';
+  for (const el of document.querySelectorAll(".ep")) {
+    el.onclick = () => selectEpisode(Number(el.dataset.ep));
+  }
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// ---------------------------------------------------------------- episode
+let epToken = 0;
+async function selectEpisode(epIndex) {
+  const my = ++epToken;
+  pause();
+  try {
+    const dsId = state.ds.id;
+    const data = await getJSON(`/api/episode?ds=${encodeURIComponent(dsId)}&ep=${epIndex}`);
+    if (my !== epToken) return;  // 期间又切了别的 episode
+    state.ep = data;
+    state.frames = data.frames;
+    state.images = new Array(data.length).fill(null);
+    state.loadedImages = 0;
+    state.fetching = false;
+    state.idx = 0;
+    $("scrub").max = Math.max(0, data.length - 1);
+    $("scrub").value = 0;
+    renderEpisodes();
+    showFrame(0);
+    renderCurves();
+    prefetch(0);
+  } catch (e) {
+    if (my !== epToken) return;
+    $("pane-frame").innerHTML = `<div class="empty err">加载失败：${escapeHtml(e.message)}</div>`;
+  }
+}
+
+// 分块预取图像，播放头接近边界时自动续取
+async function prefetch(from) {
+  const CHUNK = 32;
+  const ep = state.ep;
+  if (!ep || state.fetching) return;
+  const start = Math.floor(from / CHUNK) * CHUNK;
+  if (start >= ep.length) return;
+  let need = false;
+  for (let i = start; i < Math.min(start + CHUNK, ep.length); i++) if (!state.images[i]) { need = true; break; }
+  if (!need) return;
+  state.fetching = true;
+  try {
+    const data = await getJSON(`/api/images?ds=${encodeURIComponent(state.ds.id)}&ep=${ep.episode_index}&start=${start}&count=${CHUNK}`);
+    const imgs = data.images || [];
+    for (let k = 0; k < imgs.length; k++) state.images[start + k] = imgs[k];
+    state.loadedImages += imgs.length;
+    if (data.cameras && data.cameras.length) applyCameraLayout(data.cameras);
+    drawFrame(state.idx);
+  } catch (e) {
+    // 视频类字段要后端用 ffmpeg 解码，比图片慢也可能失败；把原因显示出来，
+    // 否则画面区域只是一片空白，看不出是"在解码"还是"出错了"
+    const tag = state.images[start] ? "" : "解码中或失败";
+    $("hud0").textContent = `${tag}：${e.message || e}`;
+  }
+  finally { state.fetching = false; }
+}
+
+function decodeInto(canvas, b64) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.width; canvas.height = img.height;
+      canvas.getContext("2d").drawImage(img, 0, 0);
+      fitCanvas(canvas);
+      resolve(true);
+    };
+    img.onerror = () => resolve(false);
+    img.src = "data:image/jpeg;base64," + b64;
+  });
+}
+
+// 等比缩放到容器（保持 1:1，不拉伸）
+function fitCanvas(canvas) {
+  const box = canvas.parentElement;
+  if (!box || !canvas.width) return;
+  const side = Math.max(64, Math.min(box.clientWidth - 20, box.clientHeight - 20));
+  canvas.style.width = Math.round(side) + "px";
+  canvas.style.height = "auto";
+}
+function fitAll() {
+  for (const c of document.querySelectorAll(".view canvas")) fitCanvas(c);
+}
+
+function showFrame(i) {
+  if (!state.ep) return;
+  i = Math.max(0, Math.min(i, state.ep.length - 1));
+  state.idx = i;
+  $("scrub").value = i;
+  $("pos").textContent = `${i + 1} / ${state.ep.length}`;
+  const f = state.frames[i];
+  $("ts").textContent = fmt(f?.timestamp, 3);
+  drawFrame(i);
+  renderFields(f);
+  // 当前帧或前方 8 帧缺图就异步补；fetching 防止并发打爆后端
+  if (!state.images[i] || (i + 8 < state.ep.length && !state.images[i + 8])) prefetch(i);
+}
+
+function drawFrame(i) {
+  const pair = state.images[i];
+  if (!pair) return;
+  decodeInto($("c0"), pair[0]);
+  if (pair[1]) decodeInto($("c1"), pair[1]);
+  $("hud0").textContent = `#${state.frames[i].frame_index}  t=${fmt(state.frames[i].timestamp, 2)}s`;
+  $("hud1").textContent = `#${state.frames[i].frame_index}  t=${fmt(state.frames[i].timestamp, 2)}s`;
+}
+
+// ---------------------------------------------------------------- 字段面板
+function renderFields(f) {
+  if (!f) return;
+  const rows = [
+    ["episode_index", f.episode_index],
+    ["第几个 episode", state.ep.ord],
+    ["frame (集内序号)", f.i],
+    ["frame_index", f.frame_index],
+    ["timestamp", fmt(f.timestamp, 4) + " s"],
+    ["index (全局帧号)", f.index],
+    ["task_index", f.task_index],
+    ["task", state.ep.task || "—"],
+    ["episode 长度", state.ep.length + " 帧"],
+    ["segments (parquet 定位)", state.ep.segments.map((s) => `${s[0].split("/").pop()}:${s[1]}+${s[2]}`).join("  ")],
+  ];
+  const stateRows = f.state.map((v, k) => [`state[${k}]`, fmt(v, 5)]);
+  const actRows = f.action.map((v, k) => [`action[${k}]`, fmt(v, 5)]);
+  const extra = Object.entries(f.extra || {});
+  const extraBlock = extra.length
+    ? `<div class="sect">其他字段（${extra.length}）</div>
+       <table class="fields">${extra.map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(vec(v, 5))}</td></tr>`).join("")}</table>`
+    : "";
+  $("pane-frame").innerHTML = `
+    <div class="sect">帧标识</div>
+    <table class="fields">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${escapeHtml(String(v))}</td></tr>`).join("")}</table>
+    <div class="sect">observation.state（${f.state.length} 维）</div>
+    <table class="fields">${stateRows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>
+    <div class="sect">action（${f.action.length} 维）</div>
+    <table class="fields">${actRows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>
+    ${extraBlock}`;
+}
+
+function renderSchema(d) {
+  const rows = [
+    ["id", d.id],
+    ["路径", d.path],
+    ["codebase_version", d.codebase_version],
+    ["robot_type", d.robot_type],
+    ["fps", d.fps],
+    ["episodes（实际/声明）", `${d.total_episodes} / ${d.declared_episodes}${d.is_subset ? "  （子集）" : ""}`],
+    ["frames（实际/声明）", `${d.total_frames} / ${d.declared_frames}`],
+    ["数据文件数", d.data_files],
+    ["任务数", d.tasks],
+    ["相机", d.cameras.join(", ") || "—"],
+    ["state 维度", d.state_dim],
+    ["action 维度", d.action_dim],
+    ["建索引耗时", d.build_seconds + " s"],
+    ["索引时间", d.indexed_at],
+  ];
+  const feats = (d.columns || []).map((c) => {
+    const dim = c === "observation.state" ? ` · ${d.state_dim} 维`
+      : c === "action" ? ` · ${d.action_dim} 维` : "";
+    return `<span class="chip">${escapeHtml(c)}${dim}</span>`;
+  }).join("");
+  const kinds = d.camera_kinds || {};
+  const cams = d.cameras.map((c) => {
+    const v = kinds[c] === "video";
+    return `<span class="chip">${escapeHtml(c)} · ${v ? "video · 整段解码" : "image · 每帧一张"}</span>`;
+  }).join("");
+  $("pane-schema").innerHTML = `
+    <div class="sect">数据集</div>
+    <table class="fields">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${escapeHtml(String(v ?? "—"))}</td></tr>`).join("")}</table>
+    <div class="sect">标量字段（逐帧展示）</div>
+    <div>${feats}</div>
+    <div class="sect">图像 / 视频字段</div>
+    <div>${cams || '<span class="chip">—</span>'}</div>`;
+}
+
+// ---------------------------------------------------------------- 曲线
+const PALETTE = ["#4f9cf9","#39d0a3","#f2b544","#ef5f5f","#b07cf7","#38c6d9","#8fd14f","#f78fb3","#7c8cff","#e8a33d"];
+function renderCurves() {
+  if (!state.frames.length) return;
+  const dims = state.frames[0].state.length;
+  const adims = state.frames[0].action.length;
+  $("pane-curves").innerHTML = `
+    <div class="sect">observation.state</div>
+    <canvas class="plot" id="plotState" height="150"></canvas>
+    <div class="legend" id="legState"></div>
+    <div class="sect">action</div>
+    <canvas class="plot" id="plotAct" height="150"></canvas>
+    <div class="legend" id="legAct"></div>`;
+  drawPlot("plotState", state.frames.map((f) => f.state), dims, "legState");
+  drawPlot("plotAct", state.frames.map((f) => f.action), adims, "legAct");
+}
+
+function drawPlot(id, series, dims, legendId) {
+  const c = $(id);
+  if (!c) return;
+  const w = c.clientWidth || 300;
+  const h = 150;
+  c.width = Math.round(w * devicePixelRatio);
+  c.height = Math.round(h * devicePixelRatio);
+  c.style.height = h + "px";
+  const g = c.getContext("2d");
+  g.scale(devicePixelRatio, devicePixelRatio);
+  g.clearRect(0, 0, w, h);
+  const n = series.length;
+  const padL = 4, padR = 4, padT = 8, padB = 12;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  let lo = Infinity, hi = -Infinity;
+  for (const row of series) for (const v of row) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (hi - lo < 1e-9) { hi = lo + 1; }
+  const X = (i) => padL + (n <= 1 ? 0 : (i / (n - 1)) * iw);
+  const Y = (v) => padT + ih - ((v - lo) / (hi - lo)) * ih;
+  // 网格
+  g.strokeStyle = "#1d232e"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const y = padT + (k / 4) * ih;
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + iw, y); g.stroke();
+  }
+  // 曲线
+  for (let d = 0; d < dims; d++) {
+    g.strokeStyle = PALETTE[d % PALETTE.length]; g.lineWidth = 1.2;
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const y = Y(series[i][d]);
+      i ? g.lineTo(X(i), y) : g.moveTo(X(i), y);
+    }
+    g.stroke();
+  }
+  // 播放头
+  g.strokeStyle = "#ffffff55"; g.lineWidth = 1;
+  const px = X(state.idx);
+  g.beginPath(); g.moveTo(px, padT); g.lineTo(px, padT + ih); g.stroke();
+  // 坐标标注
+  g.fillStyle = "#5d6674"; g.font = "10px ui-monospace,monospace";
+  g.fillText(fmt(hi, 3), padL + 2, padT + 9);
+  g.fillText(fmt(lo, 3), padL + 2, padT + ih - 2);
+
+  const leg = $(legendId);
+  if (leg) {
+    leg.innerHTML = Array.from({ length: dims }, (_, d) =>
+      `<span><i style="background:${PALETTE[d % PALETTE.length]}"></i>${d}</span>`).join("");
+  }
+}
+
+function redrawPlayhead() {
+  drawPlot("plotState", state.frames.map((f) => f.state), state.frames[0]?.state.length || 0, "legState");
+  drawPlot("plotAct", state.frames.map((f) => f.action), state.frames[0]?.action.length || 0, "legAct");
+}
+
+// ---------------------------------------------------------------- 播放
+function play() {
+  if (!state.ep) return;
+  state.playing = true;
+  $("play").textContent = "暂停";
+  state.lastTick = performance.now();
+  requestAnimationFrame(tick);
+}
+function pause() {
+  state.playing = false;
+  $("play").textContent = "播放";
+}
+function tick(ts) {
+  if (!state.playing) return;
+  const fps = (state.ds?.fps || 10) * state.speed;
+  const dt = (ts - state.lastTick) / 1000;
+  if (dt >= 1 / fps) {
+    state.lastTick = ts;
+    const next = state.idx + 1;
+    if (next >= state.ep.length) { showFrame(state.ep.length - 1); pause(); return; }
+    showFrame(next);
+    redrawPlayhead();
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---------------------------------------------------------------- 事件
+$("dsSelect").onchange = (e) => selectDataset(e.target.value);
+$("reload").onclick = () => loadDatasets($("dsSelect").value);
+$("play").onclick = () => (state.playing ? pause() : play());
+$("prev").onclick = () => { pause(); showFrame(state.idx - 1); redrawPlayhead(); };
+$("next").onclick = () => { pause(); showFrame(state.idx + 1); redrawPlayhead(); };
+$("scrub").oninput = (e) => { pause(); showFrame(Number(e.target.value)); redrawPlayhead(); };
+$("speed").onchange = (e) => { state.speed = Number(e.target.value); };
+$("filter").oninput = renderEpisodes;
+$("jumpBtn").onclick = () => {
+  const n = Number($("jump").value);
+  if (!n) return;
+  const target = state.episodes[n - 1] || state.episodes.find((e) => e.episode_index === n);
+  if (target) selectEpisode(target.episode_index);
+  else alert(`数据集只有 ${state.episodes.length} 个 episode`);
+};
+$("jump").addEventListener("keydown", (e) => { if (e.key === "Enter") $("jumpBtn").click(); });
+for (const b of document.querySelectorAll(".tabs button")) {
+  b.onclick = () => {
+    for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
+    for (const id of ["frame", "curves", "schema"]) $("pane-" + id).hidden = (id !== b.dataset.tab);
+    if (b.dataset.tab === "curves") { renderCurves(); }
+  };
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); state.playing ? pause() : play(); }
+  if (e.code === "ArrowRight") { pause(); showFrame(state.idx + 1); redrawPlayhead(); }
+  if (e.code === "ArrowLeft") { pause(); showFrame(state.idx - 1); redrawPlayhead(); }
+});
+window.addEventListener("resize", () => { fitAll(); if (state.frames.length) redrawPlayhead(); });
+
+const initialDs = new URLSearchParams(location.search).get("ds") || undefined;
+loadDatasets(initialDs).catch((e) => {
+  $("badges").innerHTML = `<span class="badge err">${escapeHtml(e.message)}</span>`;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,364 @@
+# WebServer · Xvla 控制台
+
+microVLA（10.5M pi0.5 缩微复刻）的本地控制台：**看数据** + **训模型** + **看真机**。
+零额外依赖（只用 `http.server` + `pyarrow` + `numpy` + `pillow`，都在项目 `.venv` 里）。
+
+```
+/            主入口（hub）：项目概览、系统状态、最近运行、真机在线情况
+/datasets    数据集浏览器：自动识别 + 按 episode 播放
+/train       训练控制台：选数据集、调参、预检、启停、看曲线与日志
+/robot       HS 双臂真机状态：3 相机 + 关节/位姿/力矩 + 夹爪与灵巧手（含控制面板）
+```
+
+`/robot` 是**薄壳**：页面本身跑在训练服务器上，真实数据由 `robot_bridge.py`
+在真机控制机（gm-OMEN）上采集，经 HTTP 反向代理转发。详见第四节。
+
+## 启动
+
+```bash
+cd /home/gm/data/Xvla
+.venv/bin/python WebServer/server.py --port 8931
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--root DIR` | 项目根 | 数据集扫描根目录，可重复传 |
+| `--port` | 8931 | 端口 |
+| `--host` | 0.0.0.0 | 监听地址 |
+| `--list` | — | 只打印识别到的数据集后退出 |
+
+---
+
+## 一、数据集浏览器 `/datasets`
+
+- 自动扫描 LeRobot v3 数据集（判据 `meta/info.json` + `data/**/*.parquet`），跳过 `.venv`/`.git`/缓存目录
+- 自动识别结果缓存 20 s，`?refresh=1` 强制重扫；索引按「文件 size+mtime 散列」缓存在 `WebServer/.cache/`
+- 双相机同步播放、逐帧步进、0.25–2× 变速、拖拽 scrub
+- 逐帧展示**全部标量字段**：`timestamp`、`frame_index`、`index`（全局帧号）、`episode_index`、`task_index`、任务描述，以及 `observation.state[]` / `action[]` 每一维；数据集里若有额外列，原样透传到「其他字段」
+- 「跳到第 x 个 episode」（从 1 起）、按编号/任务描述筛选
+- 「曲线」页画整集 state / action 各维并标播放头；「数据模式」页列数据集声明字段与统计
+
+## 二、训练控制台 `/train`
+
+### 视觉塔复用（`--init-vision`，2026-11-20 加）
+
+蒸馏阶段只训 `vision.*`，训完 `train.py` 会另存一份 `runs/<run>/vision_distilled.pt`（7.6 MB，只有视觉塔）
++ 同名 `.json` 摘要（`image_size / steps / width / horizon / created`）。新开 run 勾上「复用已蒸馏的视觉塔」
+就下发 `--init-vision auto --distill-steps 0`，`auto` 会挑 `runs/*/` 里 **同 image_size 最新**的那份。
+
+- 兼容性硬校验：`vision.position` 这类形状不符会直接抛错（96 的塔喂给 128 会明确报「与当前视觉塔不兼容」）
+- 只加载 `vision.*`，动作专家/主干仍随机初始化；EMA 也以加载后的权重为起点
+- 同一次 run 断点续训（`--resume`）本来就自动跳过蒸馏阶段，跟这个开关无关
+- 换数据集不会报错——但视觉塔是在**旧分布**上对齐 SigLIP 的，换域时建议老老实实重蒸（3000 步在这卡上约 3 分钟）
+
+### 不改 train.py
+
+控制台**不修改仓库代码**：只按 `train.py` 的 CLI 拼 argv、用 `subprocess` 拉进程、把 stdout 落盘，再解析它自己打印的 JSON 进度行（每 50 步一条，含 `loss / steps_per_s / eta_minutes / peak_vram_mb`；每 250 步一条 `val_loss`）。因此曲线有两个来源：新 run 读 `console.log`，历史 run 读 TensorBoard 事件文件（`tbparse.py` 是最小 TFRecord+protobuf 解析器，不依赖 tensorboard 包）。
+
+### 参数与默认值
+
+| 组 | 参数 | 推荐默认 | 依据 |
+|---|---|---|---|
+| 数据 | `image_size` | **128** | README：128 px 那版才到 270/300 |
+| | `horizon` | 16 | 一次预测 16 步，执行前 5 步再重规划 |
+| 两阶段 | `distill_steps` | **3000** | README：1k→3k 蒸馏是涨点关键之一 |
+| | `distill_batch_size` | 16 | 仓库默认，未变 |
+| | `steps` | **10000** | README：8k→10k |
+| | `batch_size` | **64** | README：32→64 |
+| 优化器 | `lr` | **3e-4** | 仓库默认，README 未提到改过 |
+| | `optimizer` | adamw | 另有 muon（块内矩阵用 Muon，其余 AdamW） |
+| | `ema` | **0.999** | README：好成绩那版加了 EMA |
+| | `color_jitter` | **开** | README：好成绩那版加了颜色抖动 |
+| 运行时 | `compile` | 开 | `torch.compile(model.forward)`，首次多几十秒 |
+| | `save_every` | 0 | 0 = 只存 `latest.pt`（每 250 步自动覆盖） |
+| | `device` | 占用最小的卡 | 同账号可能有人在跑别的任务 |
+
+三套预设一键套用：**仓库默认**（96/1k/8k/32/无 EMA）、**README 最好成绩**（上表推荐值）、**快速冒烟**（96/0 蒸馏/200 步/bs16/不编译）。
+
+### 训练哪些数据集（2026-11-20 起：不再只认 LIBERO）
+
+原版 `train.py` 里把 LIBERO-Spatial 写死了：任务文本来自 `libero` 包、相机固定两路内嵌 `image` 列、
+`state_dim=8 / action_dim=7`。现在这些全部改成按 `meta/info.json` 自描述读：
+
+| 项 | 来源 | 说明 |
+|---|---|---|
+| 相机 | `features["observation.images.*"]` 的 `dtype` | `image` 走原来的内嵌字节解码；`video` 用 `ffmpeg -ss <from_timestamp> -frames:v <length>` 切 mp4。同一数据集不支持混用 |
+| 状态/动作维度 | `observation.state`、`action` 的 `shape[0]` | HS 真机是 13 / 5（delta_x, delta_y, delta_z, delta_rz, gripper） |
+| 任务文本 | `meta/tasks.parquet` | HS 只有一句 `pick and place object`；LIBERO 仍用 benchmark 的 10 句，顺序不变 |
+| episode 表 | `meta/episodes/**` | video 数据集额外读 `videos/<cam>/chunk_index|file_index|from_timestamp` |
+
+配套的三处修正：
+
+1. `Batches` / `open_arrays` 的数组形状由缓存 manifest 自己声明（`num_cameras / state_dim / action_dim`），
+   LIBERO 老缓存（version 2）没有这些键，回落 2 / 8 / 7，**2.9 GB 的旧缓存不用重建**
+2. `fit_norm` 对「近乎常数维」兜底：真机夹爪 24788 帧里 99.5% 都是 1，`q01/q99` 重合 → `scale` 退化成 1e-6
+   → 归一化爆到 1e6（实测 val_loss 7.8e8）。现在这类维改用实际极差做尺度；连续维逐位不变，LIBERO 不受影响
+3. 视觉塔对单相机不再要求 `(B,3,H,W)`：`(B,1,3,H,W)` 也能走，2 相机路径的 token 序列与旧版完全一致（旧 ckpt 可续）
+
+> 通用数据集的缓存 `identity` 记 version 3（多带 `cameras / state_dim / action_dim / videos`），
+> 数据集或尺寸一变就报 `Cache configuration/source changed`，不会拿旧缓存凑合训。
+
+### 写死、改不了的参数（页面上如实列出）
+
+`weight_decay=0.01`、`grad_clip=1.0`、`warmup=100 步`、LR 调度 `min(step/100,1)×(0.1+0.45(1+cos(π·step/total)))`、`val_every=250`、`ckpt_every=250`、蒸馏阶段 `lr=1e-3`、始终开启的 random-shift 增广。这些在 `train.py` 里是常量，控制台不假装能调。
+
+### 预检（点开始前先跑）
+
+命中 error 就不让启动，逐项给原因：
+
+1. **缓存**：按 manifest 里声明的 `image_size` **且** 建缓存的那个数据源找（目录名不可靠——本地 96 px 那份就叫 `runs/libero_cache`）；要存在且 `complete`。找不到时这一行会带一个「构建缓存」按钮（见下一节）
+2. **数据源**：目录存在
+4. **SigLIP 教师**：`~/.cache/huggingface/hub/models--google--siglip-base-patch16-224` 本地存在（服务器无外网，`local_files_only=True` 加载）；`distill_steps=0` 时跳过
+5. **输出目录**：已有 `latest.pt` 又没勾续训 → error；勾了续训但没有 checkpoint → error
+6. **磁盘**：低于 8 GB 给 warn（单 run 约 0.15 GB，但盘快满会波及别人）
+7. **GPU**：所选卡已用 > 2000 MiB 给 warn（同账号 `gm` 下常有人在跑别的实验）
+
+命中 warn 仍可启动（例如显存被别人占了一部分）。
+
+### 构建缓存（换数据源/换尺寸时）
+
+`train.py` 训练读的是 `runs/*cache*/` 里的定长二进制，缓存必须由同一个数据源建出来。预检发现缺缓存时，
+红色的缓存行里会出现「构建缓存」按钮，点了就跑：
+
+```
+train.py --preprocess --source <数据源> --cache runs/cache_<源名>_<尺寸> --image-size <尺寸>
+```
+
+- 进度条按 `{"cached_file": ...}` 逐行推进（每个源 parquet 提交一次），页面每 1.2 s 拉一次 `/api/train/cache`
+- 中途被停/失败不要紧：`--preprocess` 是断点续建，同一个按钮再点一次接着来
+- 日志落在 `runs/.cache_build.log`，状态在 `runs/.cache_build.json`（刷新页面也会接着显示进度）
+- HS 真机数据集（24788 帧 / 单相机）96 px 约 **26 s / 0.64 GB**，128 px 约 **35 s / 1.1 GB**
+
+### 启停
+
+- 启动：`subprocess.Popen(..., start_new_session=True)`，pid 与参数写进 `runs/<name>/console.json`，日志追加到 `runs/<name>/console.log`
+- 停止：对**进程组**先 `SIGTERM`，12 秒不退再 `SIGKILL`；僵尸进程用 `/proc/<pid>/stat` 兜底识别
+- 同一时刻只允许一个训练（`active` 非空时再启会 409）
+
+## 三、HS 真机状态 `/robot`
+
+### 为什么分两台机器
+
+真机控制器 `192.168.1.10` 只在 gm-OMEN 的有线网段可达。训练服务器 `ps` 上能跟 25000 握手，但应用层直接 `recv → b''`（被拦）。所以：
+
+```
+浏览器 ──> ps:8931 (WebServer)  ──XVLA_ROBOT_BRIDGE──> 127.0.0.1:18010
+                                                        │ SSH 反向隧道
+                                                        ▼
+                                              gm-OMEN:8010 (robot_bridge.py)
+                                                        │ TCP 25000 / UDP 26000 / USB 相机
+                                                        ▼
+                                                    HS 双臂控制器
+```
+
+### 部署（三跳，缺一不通）
+
+**① gm-OMEN 上起状态桥**（`pyorbbecsdk` 只在 lerobot06 环境里有）：
+
+```bash
+# 只读模式（默认，所有运动指令 403）
+~/anaconda3/envs/lerobot06/bin/python /home/gm/hs_bridge/WebServer/robot_bridge.py \
+    --port 8010 --fast-period-ms 10 --vision-period-ms 100
+
+# 相机被别的进程占用时先只读机械臂
+    --no-cameras
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--port` | 8010 | 监听口 |
+| `--ip` | 192.168.1.10 | 控制器地址 |
+| `--fast-period-ms` | 10 | 关节/位姿/力矩/夹爪采样周期 |
+| `--vision-period-ms` | 100 | 相机帧周期 |
+| `--no-cameras` | — | 不打开相机（场上有录制进程时用） |
+| `--allow-motion` | 默认**开** | 运动开关；要回到只读用 `--no-motion` |
+
+**② gm-OMEN 建反向隧道**（跨网段只有 SSH）：
+
+```bash
+ssh -N -R 18010:127.0.0.1:8010 gm@172.16.107.56
+```
+
+**③ ps 上起 WebServer**：
+
+```bash
+cd /home/gm/data/Xvla
+.venv/bin/python WebServer/server.py --port 8931        # 默认代理 127.0.0.1:18010
+# 改地址：XVLA_ROBOT_BRIDGE=http://127.0.0.1:18010 XVLA_ROBOT_BRIDGE_TIMEOUT=4.0
+```
+
+### 页面内容
+
+- 顶部徽标：控制器链路 / `sysState` / 采样 Hz / 单周期耗时 / 运动闸门状态（只读 · 已启用）
+- 三路相机格（head / wrist_left / wrist_right），`?since=<seq>` 轮询，未更新返回 204 不重绘；**三路并行拉**（串行会变成 step+3×RTT）；右上角显示 `大小 · 帧龄`（帧龄用 `/api/state` 的 `server_ts` 现场标定时钟偏差后算出，跨机时钟差 ~2 s 不能直接相减）
+- 双臂卡片：9 个关节角（J5 是**直线轴 mm**，不是度）、6 维笛卡尔位姿 `[X,Y,Z,Rz,Ry,Rx]`（mm+度，ZYX）、6 维末端力矩（Fx..Tz）
+- 末端卡片：闭合度圆环 + 行程/目标/`grasped`/`ocstatus`/目标力/目标速度/电流/电压/温度 + 标志位（链路异常 / 卡阻 / 已夹持 / 运动中）
+- 控制面板：采样周期调整、使能/下使能/停止、笛卡尔 6 输入、关节 6 输入、末端通道选择 + 闭合度滑块（0=全开 255=全闭）
+
+**卡阻判据**（避免误报）：只有「`status==4` 且未到位（`|position-OutCommand|>5`）且 closing 且 400 ms 内位置变化 ≤1 raw」才算 `stalled`。乐博 LMG-90 到位后仍报 `moving`，靠 `arrived` 兜住。
+
+### 数字孪生（URDF 实时联动）
+
+相机格下面是 `HSR-ER-DR705_full` 的 URDF 三维窗口，**只吃角度、不碰控制器**：
+
+| 项 | 做法 |
+|---|---|
+| 模型 | `/twin/robot/model.urdf`（`package://` 已改写为相对路径）+ `meshes/*.STL`、`lebai_gripper/*.dae`、`linkerhand/*.glb` |
+| 渲染 | `static/twin/urdf_twin.js`——自研 URDF 解析（link/joint 树 + `origin` 的 `Rz·Ry·Rx`）+ three.js `r169`，**没用 urdf-loader**，避免 `package://` 那套配额规则 |
+| 驱动 | `window.__hsState`（`robot.html` 每 200 ms 写入）→ `Jn_L / Jn_R` = 度；渲染层做 `1-exp(-14t)` 插值，不吃帧 |
+| 末端 | ch2 乐博夹爪 → `gripper_l_*`；ch1 LinkerHand → `rh_*`；按 `0 = 全开 / 255 = 全闭` 折成指关节角 |
+| 未映射 | `waist`、`H1`、`H2` 控制器没给（`gp=0` 那 3 个数含义未确认），固定 0 |
+| 首次加载 | 28 MB 网格（GLB 14 M + DAE 6 M + STL 6 M）；静态文件给了 `max-age=604800`，第二次进页面走缓存 |
+
+静态文件服务补了两件事：按后缀给长缓存、按 mtime 做 304 协商（改完前端刷新即可，不用清缓存）。
+
+> `J5` 读数 ±450 不是直线轴：拿当前姿态做 URDF-FK，法兰位置 X/Z 与控制器 `dBaseFbPos` 差 0.7 / 12.8 mm、
+> 姿态差 **0.000°**——只有「7 个关节全是转动副、J5 是越过一圈的角度（452.99° ≡ 92.99°）」才可能吻合。
+> 早期注释写的「gp=2 的 J5 是直线轴 mm」不成立。
+> 另外左右臂各自反馈系的 Y 原点不同（ΔY = ∓509 mm），也只能当**报告系差异**看，不影响关节角。
+
+点击右上角「正视 / 侧视 / 复位视角」切机位，「跟随中」可以冻结画面（对比历史姿态用）。
+
+### 实测延迟（2026-11-20，vision_period=50 ms / 相机 30 fps）
+
+| 环节 | 实测 |
+|---|---|
+| 相机 → 桥缓冲 | 30 fps 采图，vision 线程 50 ms 取一次 → 缓冲年龄 0–50 ms |
+| 桥 → ps（SSH 反代） | 取帧 p50 **6.8** / max 8.1 ms；命令 p50 **8.1** / max 11.8 ms（抖动 ≤4 ms） |
+| 控制器单条命令 | ~0.8 ms（快循环 8 条 6.12 ms） |
+| ps → 浏览器（WiFi） | 中位 ~13 ms，**尾巴 100–150 ms**（网卡休眠唤醒），这是抖动主因 |
+| **画面端到端帧龄** | p50 **42–45** / p95 **120–130** / max **155** ms；刷新 **8.9 Hz**（并行化前 4.8 Hz、最坏 440 ms 一帧） |
+| **命令端到端** | p50 **21** / p95 **116** / max **146** ms，sd 28 ms |
+
+结论：看画面/看状态够用；闭环遥操作不够——瓶颈是浏览器那一跳的 WiFi 抖动，不是桥或控制器。
+要真做遥操作，控制循环放 gm-OMEN 本地，网页只做监视。
+
+### 位姿有两个坐标系，别混用
+
+控制器同时提供两个位姿源，**它们不是同一个点**（实测同姿态下差 237 / 747 mm，Y 相同）：
+
+| 源 | 命令 | 含义 | 单条耗时 |
+|---|---|---|---|
+| `getLocData(gp)` | 命令查询 | **命令系（含工具/工件设置）**，`rob.mot.moveToPoint` 只认这个 | **22.4 ms** |
+| `dBaseFbPos` | 反馈成员 | 法兰系 | 0.8 ms |
+
+`getLocData` 太慢，进不了 100 Hz 快循环（实测把它塞进去后采样从 99.7 Hz 掉到 19.8 Hz）。
+所以 `cell.py` 的做法是：**快循环只读法兰，再用一个低频标定的常值变换换算**。
+
+$$\mathbf{T}_{\text{loc}} = \mathbf{B}\,\mathbf{T}_{\text{flange}}$$
+
+实测三组不同姿态（原姿态 / Ry+2° / Rx+2°）拟合：右乘模型 $\mathbf{T}_{\text{loc}}=\mathbf{T}_{\text{flange}}\mathbf{M}$ 的平移在姿态间漂 **18–20 mm**，而左乘模型 $\mathbf{B}$ 稳定在 **0.000 mm**——所以两个源差的是**基座系的一个常值变换**，不是纯工具偏置。
+运动中的端到端校验：2 mm / 2° 往返，页面位姿与直连 `getLocData` 偏差 **≤ 0.001 mm**。
+
+> 若哪天用了不同的工具/工件号，页面顶部的「法兰」小字与 6 维位姿会出现系统性偏差——
+> 这时的判据是快照里的 `tcp_calib_residual_mm`（正常 0.00x，工具变了会跳到 >1）。
+
+### 运动（2026-11-20 起默认开启）
+
+状态桥现在**默认允许运动**，但每一条指令仍要带 `"confirm": true`，并且有四道保护：
+
+| 保护 | 实现 |
+|---|---|
+| 独立 socket + 锁串行 | 运动与 100 Hz 采样完全隔离；控制器不接受并发/排队，并发下发会丢指令 |
+| 返回值校验 | `moveToPoint`/`setEn`/`stopMove` 必须返回 0，`gripper.*` 必须返回 1，否则报错 |
+| 步长硬限 | 笛卡尔单步 ≤ **5 mm / 2°**，关节单步 ≤ 2（度）；超限 400，指令不下发 |
+| 使能跟踪 | 首次按 `sysState==0` 推断，未使能拒绝运动并提示先「上使能」 |
+
+现场有人跑采集时用 `--no-motion` 起，`/api/cmd` 全部 403。
+
+`op` 取值：`enable` / `disable` / `stop` / `estop`（双臂）/ `cartesian` / `joint` / `gripper`。
+`gripper` 的 `action` 是 `open` / `close` / `move`（`position` 0~255）/ `force` / `speed`。
+
+**两个现场注意**：`moveToPoint` 是**异步排队**的，速度约 0.6 mm/s，上一条没走完发下一条会被丢掉，别连点；
+`disable` 会让机械臂**重力下垂**（实测 Z 掉 15 mm），非必要不要点。关节模式（`bisJoint`）已于 2026-11-20 真机验证：J1 ±1° 往返残差 0.000°。
+
+## 四、推理控制台 `/infer`
+
+开环评估：加载 checkpoint，在训练缓存上取窗口（图像 + 状态 + 指令），流匹配采样出动作块，与真值比 L2 误差。
+
+- **checkpoint 自动扫描**：`runs/*/*.pt`（`latest.pt` / `step_*.pt`；`vision_distilled.pt` 是视觉塔单文件，不列为可推理项）。步数与 val_loss 从文件名 / TB 曲线惰性推导，列表页不读权重。
+- **推理配置**：数据缓存（建议用训练同款）、设备、episode 数（优先验证集）、每集窗口数、流匹配步数、batch、EMA 开关（默认开，用训练保存的指数滑动平均权重）。
+- **产物**：`runs/infer_results/<run>__<ckpt>__<时间戳>/`，含 `summary.json`（逐集 / 逐步 / 逐维 L2）、`overview.png`（平均误差随预测步数曲线 + p90 带）、最差 6 个窗口的预测 vs 真值对比图；页面「历史结果」下拉可回看历次。
+- **进程模型**：与训练台一致——`inference.py` 管 `runs/.infer.json` 状态文件 + `runs/.infer.log` 日志，worker 是独立子进程，网页轮询 JSON 进度行，可中途停止。
+
+## 五、数据采集 `/collect`
+
+**采集链路与控制链路分离**：`collector.py` 是独立后端进程（跑在 gm-OMEN :8011，自己开 HsCell 只读连控制器 + 相机），落盘 LeRobot v3；运动指令**不经过它**——页面点动/就位仍走状态桥 `robot_bridge.py` 的 `/api/cmd`（5 mm/2° 限幅 + confirm）。ps 经 `ssh -N -R 18011:127.0.0.1:8011` 反代，由 `server.py` 代理 `/api/collector/*`。
+
+**采集配置**（页面可改、持久化在 `<root>/.collector_config.json`）：
+- 数据集名 + 保存根目录（gm-OMEN 默认 `/home/gm/hs_data`）、语言指令（task，同文本自动共用 task_index）
+- 视觉采样周期（= 落盘 fps，默认 50 ms = 20 fps 对齐 HS 数据集约定；libero 是 10 fps）与标量周期（喂采样线程）可分别设置
+- action 格式：`hs5`（x,y,z,rz + gripper，5 维，对齐 hs_robot_dqcfql merged）或 `libero7`（位姿 6 维 + gripper，7 维）
+- 附加通道：六维力（`observation.force_left[6]`）、夹爪开合（`observation.gripper_left[1]`）
+- **图像裁剪/缩放**：每路相机 `crop x,y,w,h | resize w,h`，保存形态预处理；训练端 resize 到 96/128 由 train.py preprocess 自动做
+- **初始位姿**：每集开始前把机械臂走到固定起点——「记当前位置」存参数，「走到初始位姿」由页面分批步进（控制链路），收敛判据 0.4 mm / 0.3°
+
+**字段约定**（对齐 libero_src / HS 数据集，train.py 无需改动直接可训）：`observation.state[13]` = 左臂 7 关节 + 6 笛卡尔位姿；相机存 h264 mp4（`videos/observation.images.<cam>/`），标量存 parquet，帧数严格一致。
+
+**Episode 生命周期**：开始 → （暂停/恢复）* → 停止并落盘；落盘 = 关 ffmpeg + 写 parquet + 更新 meta（info.json / tasks / episodes 索引 / fps 映射），然后 **scp 增量同步到 ps** `datasets_real/`（`--sync-to`，可关）——采完即可在数据集浏览器查看、训练页建缓存开训（preprocess 要求每任务 ≥2 集）。
+
+启动（gm-OMEN；与状态桥并行，相机实测 MJPG 模式可双进程共享）：
+
+```
+cd ~/hs_bridge/WebServer && nohup ~/anaconda3/envs/lerobot06/bin/python collector.py --port 8011 --root /home/gm/hs_data >> ../Log/collector.log 2>&1 &
+ssh -N -R 18011:127.0.0.1:8011 -o ServerAliveInterval=20 -o ExitOnForwardFailure=yes gm@172.16.107.56
+```
+
+## HTTP 接口
+
+| 路由 | 方法 | 说明 |
+|---|---|---|
+| `/api/datasets` | GET | 识别到的数据集清单（`?refresh=1` 强制重扫） |
+| `/api/episodes?ds=` | GET | episode 列表 |
+| `/api/episode?ds=&ep=` | GET | 单集全部帧的标量数据 + `segments` |
+| `/api/images?ds=&ep=&start=&count=` | GET | 图像分块，JPEG base64（`count` ≤ 64） |
+| `/api/train/cache` | GET | 缓存构建任务状态（running/进度/complete/error） |
+| `/api/train/cache/build` | POST | 起 `--preprocess`，参数同预检（source/image_size/seed） |
+| `/api/train/cache/stop` | POST | 停构建（不删半成品，可续建） |
+| `/api/system` | GET | GPU 占用、磁盘、教师模型、缓存清单 |
+| `/api/train/meta` | GET | 默认值、三套预设、写死参数 |
+| `/api/train/runs` | GET | 历史 run + 当前活动进程 |
+| `/api/train/status` | GET | 活动进程快照（阶段/步数/loss/ETA/显存）+ 系统状态 |
+| `/api/train/curves?run=` | GET | loss / val loss / 步速 / 显存 / 成功率序列 |
+| `/api/train/log?run=&offset=` | GET | 日志增量（offset 传上次的 `next`） |
+| `/api/train/preflight` | POST | 预检，返回逐项结论 + 将要执行的命令 |
+| `/api/train/start` | POST | 启动训练（body 即表单参数） |
+| `/api/train/stop` | POST | 停止（`{"run": name}` 可选） |
+| `/api/robot/*` | GET/POST | **反向代理**到 `XVLA_ROBOT_BRIDGE`（默认 `http://127.0.0.1:18010`），原样透传状态码、`Content-Type`、`X-Frame-Seq` |
+
+状态桥自身的接口（`robot_bridge.py`，挂在 8010/18010）：
+
+| 路由 | 方法 | 说明 |
+|---|---|---|
+| `/api/health` | GET | 链路、`sysState`、实际 Hz、周期耗时、相机状态、运动闸门 |
+| `/api/state` | GET | 双臂 + 末端完整快照（与页面同结构） |
+| `/api/frame/<cam>?since=<seq>` | GET | JPEG 原字节；`seq` 未变返回 **204** |
+| `/api/cameras` | GET | 只枚举相机，不开流 |
+| `/api/config` | POST | `{"fast_period_ms":..,"vision_period_ms":..}`（快 2–1000，视觉 20–5000） |
+| `/api/cmd` | POST | 运动指令；需 `confirm:true`；只读模式（`--no-motion`）下 403 |
+
+## 已知边界
+
+- **无鉴权**，`0.0.0.0` 绑定，仅限实验室内网使用。运动现在默认开启，内网任何人都能 POST `/api/cmd`——需要收紧时用 `--no-motion` 或加一层共享 token。
+- 服务器**无外网**：LIBERO 的新尺寸缓存仍要带 `--stream` 走 HF（要隧道），控制台只会跑**本地源**的 `--preprocess`；本地源（`datasets_real/*`、`libero_src`）点按钮即可。
+- 磁盘长期紧张（`/home/gm/data` 多次到 98%），删 run 请用 `runs/<name>` 精确路径。
+- `libero_src` 是子集：`info.json` 声明 1693 集，本地实际 433 集（`episode_index` 1260–1692）。
+- **视频型相机首次打开一集约 0.8 s**（整段 mp4 解一次，之后走内存缓存）；`ffmpeg` 需在 PATH 里，没有就报错到页面。
+
+## 兼容的两种数据形态
+
+v3.0 的 `info.json` 里相机字段有两种 `dtype`，两条路都要能走：
+
+| `dtype` | 存法 | 取帧方式 | 例子 |
+|---|---|---|---|
+| `image` | 每帧一张图存在 parquet 里 | 直接读字节转 JPEG | `libero_src` |
+| `video` | 整段 episode 编码进 `videos/{key}/chunk-*/file-*.mp4`（h264） | ffmpeg 按 `from_timestamp` 切 + 拆 MJPEG 流 | HS 真机合并数据 |
+
+`video` 型的定位信息不在 `info.json`，而在 `meta/episodes/**/parquet` 的
+`videos/{key}/{chunk_index,file_index,from_timestamp,to_timestamp}`，建索引时一并读进来。
+
+对齐校验（`hs_robot_..._48episodes`，ep0 尾 / ep1 头）：页面第 428/429 帧 = 视频第 428/429 帧，
+ep1 第 0..3 帧 = 视频第 430..433 帧，**逐帧 md5 一致**，没有 ±1 帧漂移。
+
+> `tasks.parquet` 的列名也不统一：pandas 写出来是 `__index_level_0__`，合并脚本写出来是 `task`。
+> 读取时按"除 `task_index` 外的第一列"取值，不写死列名。

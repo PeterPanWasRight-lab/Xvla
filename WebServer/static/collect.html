@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · 数据采集</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1280px;margin:0 auto;padding:18px 22px 60px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+  header h1{font-size:15px;margin:0}
+  header h1 span{color:var(--accent2)}
+  header .sub{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .badges{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}
+  .badge{display:inline-flex;gap:5px;align-items:center;font-family:var(--mono);font-size:10.5px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:3px 8px;text-decoration:none}
+  .badge b{color:var(--fg);font-weight:600}
+  .badge.live{border-color:#1f6b52;color:var(--accent2)}
+  .badge.bad{border-color:#6b2b2b;color:#ffb3b3}
+  .banner{background:#241a10;border:1px solid #5a4a1e;color:var(--warn);border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:12px;display:none}
+
+  h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);margin:20px 0 8px;font-weight:600}
+  .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+  .stat{background:var(--bg2);padding:9px 11px}
+  .stat .k{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+  .stat .v{font-family:var(--mono);font-size:15px;margin-top:2px}
+  .stat .n{font-size:10.5px;color:var(--fg3)}
+
+  .cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+  .cam{position:relative;background:var(--bg2);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:200px}
+  .cam img{width:100%;display:block}
+  .cam .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--fg3);font-size:12px}
+  .cam .tag{position:absolute;top:8px;left:8px;background:#0009;color:#cfd6e2;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:5px}
+  .cam .rt{position:absolute;top:8px;right:8px;background:#0009;color:#cfd6e2;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:5px}
+  .cam .rt.bad{color:#ff9b9b}
+  .cropbar{position:absolute;bottom:8px;left:8px;display:flex;gap:6px}
+  .cropbar button{font-size:10.5px;padding:2px 8px;background:#0009;color:#cfd6e2;border:1px solid #3a4150;border-radius:5px}
+  .cropbar button:hover{background:#1a2230}
+  .cropbar button.on{border-color:var(--accent);color:var(--accent)}
+  .selrect{position:absolute;border:1.5px dashed var(--accent);background:rgba(79,156,249,.14);pointer-events:none;display:none}
+  .cam.editing img{cursor:crosshair}
+
+  .pane{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:1000px){.grid2{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}}
+
+  .cfg{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 14px}
+  .cfg .full{grid-column:1/-1}
+  .cfg label{display:block;font-size:11.5px;color:var(--fg2);margin-bottom:3px}
+  .cfg label small{display:block;color:var(--fg3);font-size:10px;line-height:1.35}
+  input,select{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;outline:none;padding:5px 8px;width:100%}
+  input:focus,select:focus{border-color:var(--accent)}
+  input[type=checkbox]{width:auto;accent-color:var(--accent2)}
+  button{font:inherit;cursor:pointer;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+  button:hover{background:#252a35;border-color:#3a4150}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.go{background:var(--accent2);border-color:var(--accent2);color:#06251c;font-weight:600}
+  button.rec{background:#8a2727;border-color:#b33;border-color:#a73c3c;color:#ffe0e0;font-weight:600}
+  button.danger{background:#3a1c1c;border-color:#6b2b2b;color:#ffb3b3}
+  .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+
+  .jogbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .jogbar label{font-size:11px;color:var(--fg3)}
+  .jogbar select{width:auto}
+  .jogst{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .jogrows{display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));grid-auto-flow:column;gap:6px 18px}
+  .jogrow{display:grid;grid-template-columns:26px 34px 1fr 34px 26px;align-items:center;gap:4px}
+  .jogrow .ax{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .jogrow .val{font-family:var(--mono);font-size:12px;text-align:right;color:var(--fg2)}
+  .jogrow button{padding:3px 0;font-family:var(--mono)}
+  .hint{font-size:10.8px;color:var(--fg3);margin-top:8px;line-height:1.5}
+
+  .log{font-family:var(--mono);font-size:10.8px;line-height:1.65;color:#b9c2d0;background:#0b0d12;border:1px solid var(--line);border-radius:8px;padding:10px 12px;height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin-top:10px}
+  .log .e{color:#ff9b9b}.log .s{color:#8fe0c0}.log .w{color:var(--warn)}
+
+  table.mini{border-collapse:collapse;width:100%;font-size:11.5px}
+  table.mini th,table.mini td{text-align:left;padding:5px 9px;border-bottom:1px solid #20242e}
+  table.mini th{color:var(--fg3);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+  table.mini td.num{font-family:var(--mono)}
+
+  .homebox{background:#14171f;border:1px dashed #2d3442;border-radius:8px;padding:9px 11px;font-family:var(--mono);font-size:10.8px;color:var(--fg3);line-height:1.75;margin-top:10px}
+  .homebox b{color:var(--fg2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Xvla · <span>数据采集</span></h1>
+    <span class="sub" id="c-addr">—</span>
+    <div class="badges">
+      <span class="badge" id="b-link"><b>采集后端 —</b></span>
+      <span class="badge" id="b-rec">状态 <b>—</b></span>
+      <span class="badge" id="b-bridge">控制桥 —</span>
+      <a class="badge" href="/">← 主页</a>
+    </div>
+  </header>
+
+  <div class="banner" id="banner"><span></span></div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">采集状态</div><div class="v" id="s-state">—</div><div class="n" id="s-state-n">idle / recording / paused</div></div>
+    <div class="stat"><div class="k">episode</div><div class="v" id="s-ep">—</div><div class="n"><span id="s-ep-n">本数据集累计集数</span></div></div>
+    <div class="stat"><div class="k">帧数</div><div class="v" id="s-frames">—</div><div class="n" id="s-fps-n">—</div></div>
+    <div class="stat"><div class="k">丢帧</div><div class="v" id="s-drop">—</div><div class="n">标量/相机不完整时丢弃</div></div>
+    <div class="stat"><div class="k">时长</div><div class="v" id="s-time">—</div><div class="n">本集已录秒数</div></div>
+    <div class="stat"><div class="k">数据集</div><div class="v" style="font-size:11.5px" id="s-ds">—</div><div class="n" id="s-ds-n">保存位置</div></div>
+  </div>
+
+  <h3>采集配置</h3>
+  <div class="pane">
+    <div class="cfg">
+      <div>
+        <label>数据集名 <small>目录名；留空 = 自动时间戳。同一名字下 episode 递增</small></label>
+        <input id="in-dataset" placeholder="hs_pick_v2">
+      </div>
+      <div>
+        <label>保存根目录 <small>gm-OMEN 上的路径，默认 /home/gm/hs_data</small></label>
+        <input id="in-root" value="/home/gm/hs_data">
+      </div>
+      <div class="full">
+        <label>语言指令（task） <small>每个 episode 的任务文本，训练时进 tokenizer；同一文本自动共用 task_index</small></label>
+        <input id="in-task" value="pick and place object">
+      </div>
+      <div>
+        <label>视觉采样周期 ms <small>= 落盘帧率；HS 数据集约定 20 fps → 50 ms（libero 为 10 fps / 100 ms）</small></label>
+        <input id="in-vis" type="number" min="20" max="5000" step="10" value="50">
+      </div>
+      <div>
+        <label>标量采样周期 ms <small>喂采样线程的 fast 周期；落盘节拍以视觉为准（同频最稳，默认同 50）</small></label>
+        <input id="in-fast" type="number" min="2" max="1000" step="1" value="50">
+      </div>
+      <div>
+        <label>action 格式 <small>hs5 = x,y,z,rz,gripper（5 维）；libero7 = 位姿 6+gripper（7 维）；勾选双臂时自动 dual13</small></label>
+        <select id="in-action"><option value="hs5">hs5（5 维）</option><option value="libero7">libero7（7 维）</option><option value="dual13">dual13（双臂 13 维）</option></select>
+      </div>
+      <div>
+        <label>双臂模式 <small>记录右臂：state 26 维 = 左(7关节+6位姿)+右(7+6)；action 13 维 = 左位姿6+夹爪+右位姿6</small></label>
+        <label style="margin-top:4px"><input id="in-right" type="checkbox"> 记录右臂（record_right_arm）</label>
+      </div>
+      <div>
+        <label>附加通道 <small>force_left 六维力 / gripper_left 开合原始值（0~255）</small></label>
+        <label style="margin-top:4px"><input id="in-force" type="checkbox" checked> 记录六维力矩</label>
+        <label><input id="in-grip" type="checkbox" checked> 记录夹爪开合</label>
+      </div>
+      <div class="full">
+        <label>相机裁剪 / 缩放（每路一行，格式 cam: x,y,w,h | w,h 或 0 不缩放）<small>
+          保存形态预处理：裁剪掉画面无关区域再存盘；训练端 resize 到 96/128 由 train.py preprocess 自动做，无需在这里压。也可直接在相机画面上拖框设置</small></label>
+        <textarea id="in-cams" rows="3" style="font-family:var(--mono);font-size:11px"></textarea>
+      </div>
+    </div>
+    <div class="btnrow">
+      <button id="b-cfg-save">保存配置</button>
+      <span class="hint" style="margin:0" id="cfg-note">—</span>
+    </div>
+    <div class="homebox" id="homebox">初始位姿：未设置</div>
+  </div>
+
+  <h3>相机（经采集后端 · 所见即所存）</h3>
+  <div class="btnrow" style="margin:0 0 8px">
+    <button id="b-cams-release">释放相机（让给其他程序）</button>
+    <button id="b-cams-open" style="display:none">恢复相机</button>
+    <span class="hint" id="cams-note" style="margin:0">相机由采集进程独占</span>
+  </div>
+  <div class="cams" id="cams"></div>
+
+  <h3>初始位姿（每集开始前就位）</h3>
+  <div class="pane">
+    <div class="btnrow" style="margin-top:0">
+      <button id="b-home-save">记当前位置为初始位姿（左臂）</button>
+      <button class="go" id="b-home-goto">走到初始位姿</button>
+      <button id="b-home-clear">清除</button>
+      <span class="hint" style="margin:0" id="home-note">就位默认走<b>Teach 流</b>（约 60mm/s；回位中推一下 3D 鼠标可取消），走不通时退回 move_to（约 1mm/s）；采集后端只存参数、不动机械臂</span>
+    </div>
+  </div>
+
+  <h3>采集控制</h3>
+  <div class="pane">
+    <div class="btnrow" style="margin-top:0">
+      <button class="go" id="b-start">● 开始录制</button>
+      <button class="go" id="b-next" disabled>↻ 落盘并采下一条</button>
+      <button id="b-disarm" disabled>✕ 取消待命</button>
+      <button id="b-pause" disabled>⏸ 暂停</button>
+      <button id="b-resume" disabled>▶ 恢复</button>
+      <button class="danger" id="b-stop" disabled>■ 停止并落盘</button>
+      <span class="hint" style="margin:0" id="rec-note">连采：录完一条点「落盘并采下一条」→ 自动回初始位姿 → 待命（不录）→ 准备好后点「开始录制」从第一帧采；全部采完点「停止并落盘」收尾</span>
+    </div>
+  </div>
+
+  <h3>点动（笛卡尔）与夹爪 <span style="font-weight:400;text-transform:none">走状态桥控制链路 · 右边画面随动</span></h3>
+  <div class="grid2">
+    <div class="pane">
+      <div id="jogcams" class="cams" style="grid-template-columns:repeat(2,1fr);gap:8px"></div>
+    </div>
+    <div class="pane">
+      <div class="jogbar">
+        <label>机械臂</label>
+        <select id="sel-arm"><option value="left">左臂 gp=2</option><option value="right">右臂 gp=1</option></select>
+        <label>步长</label>
+        <select id="sel-step">
+          <option value="0.1">0.1</option><option value="0.5">0.5</option>
+          <option value="1" selected>1</option><option value="2">2</option>
+          <option value="5">5</option><option value="10">10</option>
+          <option value="15">15</option><option value="20">20</option>
+        </select>
+        <span class="jogst" id="jog-state">—</span>
+        <button class="go" data-op="enable_all">全部轴组上使能</button>
+        <button class="ghost" data-op="stop">停止运动</button>
+        <button class="danger" data-op="estop">急停（全轴组）</button>
+      </div>
+      <div class="jogrows" id="jog-rows"></div>
+      <div class="hint">每点一次 = 当前位姿 ± 步长（单步上限 5 mm / 2°，超限会被服务端拒绝）。</div>
+      <div class="jogbar" style="margin-top:14px"><span style="font-size:12px">左臂夹爪 ch2（乐博 LMG-90）</span></div>
+      <div class="btnrow">
+        <button class="go" data-ee="open" data-ch="2">张开</button>
+        <button class="go" data-ee="close" data-ch="2">闭合</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--fg2)">
+          按位置 <input id="in-gpos" type="number" min="0" max="255" value="128" style="width:70px">
+          <button data-ee="move" data-ch="2">下发</button>（0=全开 255=全闭）
+        </label>
+      </div>
+      <div class="hint" id="grip-hint">当前开合：<b id="grip-cur">—</b>（0~255）</div>
+      <div class="jogbar" style="margin-top:14px"><span style="font-size:12px">3D 鼠标（SpaceMouse）</span>
+        <span class="jogst" id="teleop-st">—</span></div>
+      <div class="btnrow">
+        <button class="go" id="b-teleop">接管：3D 鼠标</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--fg2)">
+          平移速度 <input id="in-gain" type="range" min="1" max="100" step="1" value="8" style="width:130px">
+          <span id="gain-val">8</span> mm/s
+        </label>
+      </div>
+      <div class="hint">激活后网页点动被锁定（急停/停止运动不受限）。松手后最多再走几毫米即停；左键=夹爪张开，右键=夹爪闭合；双键同按=急停并退出。滑块是 XYZ 平移速度（1–100 mm/s），旋转增益另计（默认 4°/s）。</div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <h3>已采集数据集</h3>
+  <div class="pane">
+    <table class="mini" id="ds-table"><tr><th>数据集</th><th>episodes</th><th>帧数</th><th>fps</th><th>大小</th><th>路径</th></tr></table>
+    <div class="hint">采集完成后可直接在 <a href="/datasets" style="color:var(--accent)">数据集浏览器</a> 查看，训练页选这个数据集即可（需先建缓存）。</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const POSE_KEYS = ["X","Y","Z","Rz","Ry","Rx"];
+const ARM_LABELS = {left:"左臂", right:"右臂"};
+let state = null, cfg = null, rec = {state:"idle"}, motionAllowed = true, home = null;
+let camBoxes = {}, jogCams = [], clockSkew = 0;
+
+function logLine(msg, kind){
+  const el = $("log");
+  const line = document.createElement("div");
+  if (kind) line.className = kind;
+  line.textContent = `[${new Date().toLocaleTimeString("zh-CN",{hour12:false})}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+  while (el.childNodes.length > 200) el.removeChild(el.firstChild);
+}
+
+async function getJSON(url){
+  const r = await fetch(url, {cache:"no-store"});
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+async function postJSON(url, body){
+  const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+// ---------------------------------------------------------------- 相机
+function buildCameras(cams){
+  const root = $("cams");
+  root.innerHTML = "";
+  camBoxes = {};
+  (cams || []).forEach(cam => {
+    const box = document.createElement("div");
+    box.className = "cam";
+    const tag = document.createElement("div");
+    tag.className = "tag";
+    tag.textContent = `${cam.name} ${cam.serial || ""}`;
+    const rt = document.createElement("div");
+    rt.className = "rt"; rt.textContent = "…";
+    const img = document.createElement("img"); img.alt = cam.name; img.style.display = "none";
+    const ph = document.createElement("div");
+    ph.className = "ph"; ph.textContent = cam.streaming ? "等待帧…" : (cam.state || "不可用");
+    const cb = document.createElement("div"); cb.className = "cropbar";
+    const bEdit = document.createElement("button"); bEdit.textContent = "框选裁剪";
+    bEdit.onclick = () => toggleCropEdit(cam.name);
+    const bClear = document.createElement("button"); bClear.textContent = "清除裁剪";
+    bClear.onclick = () => clearCrop(cam.name);
+    cb.append(bEdit, bClear);
+    const sel = document.createElement("div"); sel.className = "selrect";
+    box.append(img, ph, tag, rt, cb, sel);
+    root.appendChild(box);
+    camBoxes[cam.name] = {box, img, ph, rt, cb, sel, bEdit, bClear,
+                          seq:-1, url:null, editing:false, drag:null, native:{w:cam.width||640, h:cam.height||480}};
+    attachCropDrag(cam.name);
+  });
+}
+
+function cropApplied(name){
+  const c = (cfg?.cameras || {})[name];
+  return c && (c.crop||[])[2] < (camBoxes[name]?.native.w || 640) - 1;
+}
+
+async function toggleCropEdit(name){
+  const c = camBoxes[name];
+  if (!c) return;
+  if (c.editing){ exitCropEdit(name); return; }
+  c.editing = true;
+  c.box.classList.add("editing");
+  c.bEdit.textContent = "取消框选";
+  c.bEdit.classList.add("on");
+  c.sel.style.display = "none";
+  c.img.style.cursor = "crosshair";
+  logLine(`${name}：拖一个框即设裁剪（松开即生效，最小 32px）`);
+  await pullFrame(name); // 立即换成原图
+}
+
+function exitCropEdit(name){
+  const c = camBoxes[name];
+  if (!c) return;
+  c.editing = false;
+  c.box.classList.remove("editing");
+  c.bEdit.textContent = "框选裁剪";
+  c.bEdit.classList.remove("on");
+  c.sel.style.display = "none";
+  c.img.style.cursor = "";
+}
+
+function attachCropDrag(name){
+  const c = camBoxes[name];
+  if (!c) return;
+  const pos = (e) => {
+    const r = c.img.getBoundingClientRect();
+    return {x: Math.min(Math.max(e.clientX - r.left, 0), r.width),
+            y: Math.min(Math.max(e.clientY - r.top, 0), r.height), r};
+  };
+  c.img.addEventListener("mousedown", (e) => {
+    if (!c.editing || c.img.style.display === "none") return;
+    e.preventDefault();
+    const p = pos(e);
+    c.drag = {x0: p.x, y0: p.y};
+    c.sel.style.display = "block";
+    c.sel.style.left = p.x + "px"; c.sel.style.top = p.y + "px";
+    c.sel.style.width = "0px"; c.sel.style.height = "0px";
+  });
+  c.img.addEventListener("mousemove", (e) => {
+    if (!c.editing || !c.drag) return;
+    const p = pos(e);
+    const x = Math.min(c.drag.x0, p.x), y = Math.min(c.drag.y0, p.y);
+    c.sel.style.left = x + "px"; c.sel.style.top = y + "px";
+    c.sel.style.width = Math.abs(p.x - c.drag.x0) + "px";
+    c.sel.style.height = Math.abs(p.y - c.drag.y0) + "px";
+  });
+  c.img.addEventListener("mouseup", async (e) => {
+    if (!c.editing || !c.drag) return;
+    const p = pos(e);
+    const disp = {x: Math.min(c.drag.x0, p.x), y: Math.min(c.drag.y0, p.y),
+                 w: Math.abs(p.x - c.drag.x0), h: Math.abs(p.y - c.drag.y0)};
+    c.drag = null;
+    if (disp.w < 8 || disp.h < 8){ c.sel.style.display = "none"; return; } // 点一下=取消选区
+    // 显示坐标 → 原图像素坐标（编辑中拉的是 raw 帧，尺寸=原始分辨率）
+    const r = p.r;
+    const sx = c.native.w / r.width, sy = c.native.h / r.height;
+    const crop = [Math.round(disp.x * sx), Math.round(disp.y * sy),
+                  Math.round(disp.w * sx), Math.round(disp.h * sy)].map(v => Math.max(0, v));
+    if (crop[2] < 32 || crop[3] < 32){ logLine(`${name}：框太小（${crop[2]}×${crop[3]}），忽略`, "e"); c.sel.style.display = "none"; return; }
+    cfg.cameras = cfg.cameras || {};
+    cfg.cameras[name] = {...(cfg.cameras[name] || {resize: []}), crop};
+    $("in-cams").value = camLines(cfg.cameras);
+    exitCropEdit(name);
+    await saveConfig();
+    await pullFrame(name); // 立即看裁剪后的效果
+    logLine(`${name}：裁剪已设为 [${crop.join(", ")}]（原始分辨率坐标）`, "s");
+  });
+}
+
+async function clearCrop(name){
+  const c = camBoxes[name];
+  if (!c) return;
+  cfg.cameras = cfg.cameras || {};
+  cfg.cameras[name] = {...(cfg.cameras[name] || {}), crop: [0, 0, c.native.w, c.native.h]};
+  $("in-cams").value = camLines(cfg.cameras);
+  await saveConfig();
+  if (c.editing) exitCropEdit(name);
+  await pullFrame(name);
+  logLine(`${name}：裁剪已恢复全幅`, "s");
+}
+async function pullFrame(name){
+  const c = camBoxes[name];
+  if (!c) return;
+  try{
+    const q = c.seq >= 0 ? `?since=${c.seq}` : "";
+    const raw = c.editing ? (q ? "&" : "?") + "raw=1" : "";
+    const r = await fetch(`/api/collector/frame/${name}${q}${raw}`, {cache:"no-store"});
+    if (r.status === 204) return;
+    if (!r.ok){
+      let detail = "";
+      try{ detail = (await r.json()).error || ""; }catch(_){}
+      c.ph.textContent = detail || `HTTP ${r.status}`;
+      c.ph.style.display = ""; c.img.style.display = "none";
+      return;
+    }
+    const blob = await r.blob();
+    c.seq = parseInt(r.headers.get("X-Frame-Seq") || "0", 10);
+    if (c.url) URL.revokeObjectURL(c.url);
+    c.url = URL.createObjectURL(blob);
+    c.img.src = c.url; c.img.style.display = ""; c.ph.style.display = "none";
+    c.rt.textContent = `${Math.round(blob.size/1024)} KB`;
+  }catch(e){ c.ph.textContent = "拉帧失败：" + e.message; c.ph.style.display = ""; }
+}
+function scheduleCameras(){
+  const names = Object.keys(camBoxes);
+  if (!names.length) return;
+  const step = Math.max(30, (cfg?.vision_period_ms || 100));
+  setTimeout(async () => {
+    await Promise.all(names.map(pullFrame));
+    await Promise.all(jogCams.map(j => pullMirror(j)));
+    scheduleCameras();
+  }, step);
+}
+
+// 点动区镜像小窗：直接复用主区已拉下来的帧 URL，零额外流量
+function buildJogCams(cams){
+  if (jogCams.length) return;
+  const root = $("jogcams");
+  (cams || []).forEach(cam => {
+    const box = document.createElement("div");
+    box.className = "cam";
+    box.style.minHeight = "0";
+    const tag = document.createElement("div");
+    tag.className = "tag"; tag.textContent = cam.name;
+    const img = document.createElement("img"); img.alt = cam.name; img.style.display = "none";
+    const ph = document.createElement("div");
+    ph.className = "ph"; ph.textContent = "…";
+    box.append(img, ph, tag);
+    root.appendChild(box);
+    jogCams.push({name: cam.name, img, ph});
+  });
+}
+
+async function pullMirror(j){
+  const src = camBoxes[j.name];
+  if (!src || !src.url){ j.ph.textContent = src ? "无帧" : "—"; return; }
+  j.img.src = src.url;
+  j.img.style.display = "";
+  j.ph.style.display = "none";
+}
+
+// ---------------------------------------------------------------- 状态轮询
+async function pollAll(){
+  try{
+    const h = await getJSON("/api/collector/health");
+    const rec_ = await getJSON("/api/collector/episode/status");
+    rec = rec_;
+    state = await getJSON("/api/robot/state").catch(()=>null);
+    paintHealth(h);
+    paintRec();
+    paintJogValues();
+    paintGripper();
+  }catch(e){
+    $("b-link").innerHTML = `<b>采集后端不可达</b>`;
+    $("b-link").classList.add("bad");
+    $("banner").style.display = "";
+    $("banner").firstElementChild.textContent = e.message;
+    return;
+  }
+  $("banner").style.display = "none";
+}
+
+function paintHealth(h){
+  $("b-link").classList.remove("bad");
+  $("b-link").innerHTML = `采集后端 <b>${h.connected ? "控制器已连" : "未连控制器"}</b>`;
+  $("c-addr").textContent = `collector.py · ${h.pid ? "pid "+h.pid : "—"} · LeRobot v3 落盘`;
+  // 相机是否已让给别的程序
+  const camsReleased = !!h.cameras_released;
+  $("b-cams-release").style.display = camsReleased ? "none" : "";
+  $("b-cams-open").style.display = camsReleased ? "" : "none";
+  $("cams-note").textContent = camsReleased
+    ? "相机已释放（让给其他程序）——录制前先点「恢复相机」"
+    : "相机由采集进程独占";
+  if (!Object.keys(camBoxes).length){
+    buildCameras(h.cameras);
+    buildJogCams(h.cameras);
+    scheduleCameras();
+    // 配置相机列表与实际设备对齐：缺的补全幅默认、多余的名字清掉
+    const real = (h.cameras || []).map(c => c.name);
+    if (real.length){
+      const next = {};
+      real.forEach(n => { next[n] = (cfg.cameras && cfg.cameras[n]) || {crop:[0,0,640,480], resize:[]}; });
+      const differs = JSON.stringify(next) !== JSON.stringify(cfg.cameras || {});
+      if (differs){ cfg.cameras = next; $("in-cams").value = camLines(cfg.cameras); }
+    }
+  }
+  $("b-bridge").textContent = state ? "控制桥在线" : "控制桥不可达";
+}
+
+function paintRec(){
+  $("s-state").textContent = rec.state === "armed" ? "待命（未录）" : (rec.state || "—");
+  $("s-state").style.color = rec.state === "recording" ? "var(--accent2)" : (rec.state === "paused" || rec.state === "armed" ? "var(--warn)" : "");
+  // episode 格：录制中显示「正在录 ep N（已存 M 集）」；空闲显示「已存 M 集」
+  if (rec.state === "idle") {
+    $("s-ep").textContent = rec.total_episodes ?? "—";
+    $("s-ep-n").textContent = `本数据集已累计 ${rec.total_episodes ?? 0} 集 · ${rec.total_frames ?? 0} 帧`;
+  } else {
+    $("s-ep").textContent = `ep${rec.episode_index} ▶`;
+    $("s-ep-n").textContent = `录完共 ${rec.total_episodes + 1} 集（已存 ${rec.total_episodes}）`;
+  }
+  $("s-frames").textContent = rec.frames ?? "—";
+  $("s-fps-n").textContent = rec.fps_target ? `目标 ${rec.fps_target} fps` : "—";
+  $("s-drop").textContent = rec.dropped ?? "—";
+  $("s-time").textContent = rec.elapsed_s != null ? `${Math.round(rec.elapsed_s)}s` : "—";
+  $("s-ds").textContent = rec.dataset ? rec.dataset.split("/").slice(-1)[0] : (cfg?.dataset || "—");
+  $("s-ds-n").textContent = rec.dataset || cfg?.root || "—";
+  const recording = rec.state === "recording", paused = rec.state === "paused", armed = rec.state === "armed";
+  $("b-start").disabled = recording || paused;
+  $("b-pause").disabled = !recording;
+  $("b-resume").disabled = !paused;
+  $("b-stop").disabled = !(recording || paused);
+  $("b-next").disabled = !(recording || paused);
+  $("b-disarm").disabled = !armed;
+  $("b-rec").innerHTML = `状态 <b>${rec.state || "—"}</b>`;
+  $("b-rec").className = "badge" + (recording ? " live" : "");
+  // 采集进行中锁配置区（含裁剪按钮）
+  const lock = recording || paused;
+  ["in-dataset","in-root","in-task","in-vis","in-fast","in-action","in-cams","in-force","in-grip","in-right","b-cfg-save"].forEach(id=>{
+    $(id).disabled = lock;
+  });
+  document.querySelectorAll(".cropbar button").forEach(b => b.disabled = lock);
+}
+
+// ---------------------------------------------------------------- 配置
+function parseCams(){
+  // textarea 每行 "wrist: 100,50,440,380 | 320,240"（crop | resize，resize 可为 0）
+  const out = {};
+  $("in-cams").value.split("\n").forEach(line => {
+    line = line.trim();
+    if (!line) return;
+    const [name, spec] = line.split(":");
+    const parts = (spec || "").split("|");
+    const crop = (parts[0] || "").split(",").map(v => parseInt(v.trim(), 10));
+    const rs = parts[1] ? parts[1].split(",").map(v => parseInt(v.trim(), 10)) : [];
+    out[name.trim()] = {crop: crop.length === 4 ? crop : [0,0,640,480], resize: rs.length === 2 ? rs : []};
+  });
+  return out;
+}
+function camLines(cfgCams, names){
+  if (!cfgCams || !Object.keys(cfgCams).length) return "";
+  const use = Object.keys(cfgCams).filter(n => !names || names.includes(n) || !names.length);
+  const src = use.length ? use : Object.keys(cfgCams);
+  return src.map(n => {
+    const c = cfgCams[n];
+    const rs = (c.resize && c.resize.length === 2) ? c.resize.join(",") : "0";
+    return `${n}: ${c.crop.join(",")} | ${rs}`;
+  }).join("\n");
+}
+async function saveConfig(){
+  const body = {
+    dataset: $("in-dataset").value.trim(),
+    root: $("in-root").value.trim(),
+    task: $("in-task").value.trim(),
+    vision_period_ms: +$("in-vis").value,
+    scalar_period_ms: +$("in-fast").value,
+    action_format: $("in-action").value,
+    record_force: $("in-force").checked,
+    record_gripper: $("in-grip").checked,
+    record_right_arm: $("in-right").checked,
+    cameras: parseCams(),
+  };
+  try{
+    const r = await postJSON("/api/collector/config", body);
+    cfg = r.config;
+    // 后端会把 crop/resize 宽高向下取偶（libx264 要求偶数），回刷显示真实生效值
+    $("in-cams").value = camLines(cfg.cameras || {});
+    if (cfg.record_right_arm){ $("in-right").checked = true; $("in-action").value = "dual13"; }
+    const t = new Date().toLocaleTimeString("zh-CN",{hour12:false});
+    $("cfg-note").innerHTML = `已保存 ${t} · <a href="/api/collector/config/file" target="_blank" style="color:var(--accent)">查看配置文件</a>`;
+    logLine("采集配置已保存", "s");
+  }catch(e){ $("cfg-note").textContent = "保存失败：" + e.message; logLine("配置保存失败：" + e.message, "e"); }
+}
+async function loadConfig(){
+  cfg = await getJSON("/api/collector/config");
+  $("cfg-note").innerHTML = `<a href="/api/collector/config/file" target="_blank" style="color:var(--accent)">配置文件</a>`;
+  home = cfg.home || null;
+  $("in-dataset").value = cfg.dataset || "";
+  $("in-root").value = cfg.root || "/home/gm/hs_data";
+  $("in-task").value = cfg.task || "";
+  $("in-vis").value = cfg.vision_period_ms;
+  $("in-fast").value = cfg.scalar_period_ms;
+  $("in-action").value = cfg.action_format;
+  $("in-force").checked = !!cfg.record_force;
+  $("in-grip").checked = !!cfg.record_gripper;
+  $("in-right").checked = !!cfg.record_right_arm;
+  if (cfg.record_right_arm) $("in-action").value = "dual13";
+  $("in-right").onchange = (e) => {
+    if (e.target.checked) $("in-action").value = "dual13";
+  };
+  if (!cfg.cameras || !Object.keys(cfg.cameras).length) cfg.cameras = {wrist: {crop:[0,0,640,480], resize: []}};
+  paintHome();
+}
+function paintHome(){
+  const el = $("homebox");
+  if (!home || !home.pose || home.pose.length < 6){
+    el.innerHTML = "初始位姿：<b>未设置</b>（把机械臂摆到目标起点，点「记当前位置」）";
+    return;
+  }
+  const p = home.pose.map(v => v.toFixed ? v.toFixed(2) : v);
+  el.innerHTML = `初始位姿（${ARM_LABELS[home.arm] || home.arm}）：<br>` +
+    `pose = <b>[${p.join(", ")}]</b>  (x,y,z,rz,ry,rx)<br>` +
+    `gripper = <b>${home.gripper ?? "（未设）"}</b> · 来源 ${typeof home.pose_source === "string" ? home.pose_source : "手动记录"}`;
+}
+
+// ---------------------------------------------------------------- 就位（控制链路）
+async function saveHome(){
+  const arm = $("sel-arm").value;
+  const a = state?.arms?.[arm];
+  const pose = (a?.pose || []).slice(0,6).map(Number);
+  if (pose.length < 6 || pose.some(Number.isNaN)){ logLine("拿不到当前位姿，无法记录", "e"); return; }
+  let gripper = null;
+  const eeList = Object.values(state?.end_effectors || {});
+  const ee = eeList.find(e => e.arm === arm);
+  if (ee && ee.position_raw != null) gripper = ee.position_raw;
+  try{
+    const r = await postJSON("/api/collector/home/save", {arm, pose, gripper});
+    home = r.home;
+    paintHome();
+    logLine(`初始位姿已记录：${ARM_LABELS[arm]} [${pose.map(v=>v.toFixed(1)).join(", ")}]`, "s");
+  }catch(e){ logLine("初始位姿保存失败：" + e.message, "e"); }
+}
+// 两个 6 维位姿的差：[平移最大分量 mm, 角度最大分量 °]（角度按圆周差）
+function poseGap(a, b){
+  let d = a.map((v,i) => v - b[i]);
+  for (let i = 3; i < 6; i++){
+    while (d[i] > 180) d[i] -= 360;
+    while (d[i] <= -180) d[i] += 360;
+  }
+  return [Math.max(...d.slice(0,3).map(Math.abs)), Math.max(...d.slice(3).map(Math.abs))];
+}
+// 这条臂此刻是否正被 3D 鼠标接管（走 Teach 流会话）
+async function teleopHas(arm){
+  // 落盘那一下系统很忙，这一次请求偶尔会失败。读不到状态不能当成「没接管」——
+  // 那样会去走 moveToPoint，再被 Teach 会话占着轴组拒掉，回位就没发生。隔 0.5s 再读一次。
+  for (let i = 0; i < 2; i++){
+    const s = await getJSON("/api/teleop/status").catch(()=>null);
+    if (s) return !!(s.state === "active" && s.channel === "teach" && s.arm === arm);
+    if (i === 0) await new Promise(r => setTimeout(r, 500));
+  }
+  return false;
+}
+// 3D 鼠标接管中：回位走同一个 Teach 流会话（teleop_bridge 的 /api/goto），
+// 不退出接管、不放运动锁。Teach 会话占着轴组，这期间 moveToPoint 本来也用不了。
+// 返回 true（到位）/ "too_far"（后端拒绝，调用方决定退路）/ false（算失败）
+async function gotoHomeViaTeleop(arm, target){
+  logLine(`就位（${ARM_LABELS[arm]}）：经 3D 鼠标的 Teach 流回位，接管保持…`);
+  $("home-note").textContent = "就位运动进行中（Teach 流）…请盯住机械臂；推一下鼠标即可取消回位";
+  try{ await postJSON("/api/teleop/goto", {arm, target}); }
+  catch(e){
+    // 「太远」= 初始位姿超出 Teach 流回位的上限，回位根本没开始；交给调用方决定是否改走 moveToPoint。
+    // 别的拒绝原因照旧算失败。
+    $("home-note").textContent = "就位未完成";
+    if (/太远/.test(String(e.message))) return "too_far";
+    logLine(`就位被拒：${e.message}`, "e"); return false;
+  }
+  const r = await waitStreamHome(target, 300);
+  if (r !== true) $("home-note").textContent = "就位未完成";
+  if (r === "no_result"){ logLine(noResultText(), "e"); return false; }
+  if (r !== true){
+    const pushed = /推杆|被推动/.test(r);
+    logLine(pushed ? `就位取消：${r}` : `就位未完成：${r}`, pushed ? "w" : "e");   // 推杆取消：尊重用户，不改走 moveToPoint
+    return false;
+  }
+  const [mm, deg] = await homeResidual(arm, target);
+  if (!(mm < 1.0 && deg < 1.0)){ $("home-note").textContent = "就位未完成"; logLine(`就位后残差偏大：${mm.toFixed(2)} mm / ${deg.toFixed(2)}°`, "e"); return false; }
+  logLine(`就位完成：残差 ${mm.toFixed(2)} mm / ${deg.toFixed(2)}°`, "s");
+  return true;
+}
+// 当前位姿离目标还差多少：[平移最大分量 mm, 角度最大分量 °]；读不到位姿时是 [NaN, NaN]
+async function homeResidual(arm, target){
+  state = await getJSON("/api/robot/state").catch(()=>state);
+  const now = ((state?.arms || {})[arm]?.pose || []).slice(0,6).map(Number);
+  return now.length === 6 ? poseGap(target, now) : [NaN, NaN];
+}
+// 等一次 Teach 流回位结束：每 waitMs 看一次状态，最多等 200s（后端给回位的超时最长 180s）。
+// 返回 true（后端报告到位）/ 失败原因（字符串）/ "no_result"（状态不明：等到头还在回位，
+// 或者回位没留下结果就结束了——比如后端控制循环出错、别人点了停止）
+let lastTeleopStatus = null;
+async function waitStreamHome(target, waitMs){
+  const t0 = Date.now();
+  let s = null, shownAt = -1e9;
+  while (Date.now() - t0 < 200000){
+    await new Promise(r => setTimeout(r, waitMs));
+    try{ s = await getJSON("/api/teleop/status"); }catch(e){ continue; }
+    if (!s.homing) break;
+    if (Date.now() - shownAt >= 1000){
+      // 每秒报一次「还差多少」，用的是页面自己轮询到的位姿（不多发请求）
+      shownAt = Date.now();
+      const now = ((state?.arms || {})[s.arm || "left"]?.pose || []).slice(0,6).map(Number);
+      if (now.length === 6 && target){
+        const [mm, deg] = poseGap(target, now);
+        $("home-note").textContent = `就位运动进行中（Teach 流）…还差 ${mm.toFixed(1)} mm / ${deg.toFixed(1)}°，请盯住机械臂`;
+      }
+    }
+  }
+  lastTeleopStatus = s;
+  if (!s || s.homing) return "no_result";
+  if (s.home_ok === true) return true;
+  if (s.home_ok === false) return String(s.home_error || "未知原因");
+  return "no_result";          // 没有明确的回位结果：状态不明，交给调用方停下来
+}
+// 状态不明时给用户看的一句话（带上后端自己报的错）
+function noResultText(){
+  const err = lastTeleopStatus && lastTeleopStatus.error;
+  return err ? `遥操作后端：${err}` : "就位：等不到回位结果（遥操作后端没响应）";
+}
+// 等遥操作后端退出接管（临时会话回位后它自己会退，会话关掉、运动锁放掉）；5s 内没退算没退
+async function waitTeleopReleased(){
+  const t0 = Date.now();
+  while (Date.now() - t0 < 5000){
+    const s = await getJSON("/api/teleop/status").catch(()=>null);
+    if (!s || s.state !== "active") return true;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  return false;
+}
+
+async function gotoHome(){
+  if (!home || !home.pose || home.pose.length < 6){ logLine("还没设置初始位姿", "e"); return false; }
+  const arm = home.arm || "left";
+  const target = home.pose.slice(0,6).map(Number);
+  const a = state?.arms?.[arm];
+  const cur = (a?.pose || []).slice(0,6).map(Number);
+  if (cur.length < 6){ logLine("位姿读取失败，无法就位", "e"); return false; }
+  let delta = target.map((v,i) => v - cur[i]);
+  for (let i = 3; i < 6; i++){
+    while (delta[i] > 180) delta[i] -= 360;
+    while (delta[i] <= -180) delta[i] += 360;
+  }
+  const mm0 = Math.max(...delta.slice(0,3).map(Math.abs));
+  const deg0 = Math.max(...delta.slice(3).map(Math.abs));
+  if (mm0 < 1.0 && deg0 < 1.0){
+    logLine("已在初始位姿附近，跳过就位", "s");
+  } else if (await teleopHas(arm)){
+    // 3D 鼠标正接管这条臂：走 Teach 流回位，不退出接管
+    const r = await gotoHomeViaTeleop(arm, target);
+    if (r === true) return finishHome();
+    if (r !== "too_far") return false;
+    // Teach 流够不着初始位姿（超出回位上限）：先退出 3D 鼠标接管，再走 moveToPoint（回位后要重新接管）。
+    // Teach 会话占着轴组、moveToPoint 用不了。
+    logLine("离初始位姿太远，Teach 流回不去：先退出 3D 鼠标接管，再走 moveToPoint（回位后请重新接管）", "w");
+    try{ await postJSON("/api/teleop/stop", {}); }
+    catch(e){ $("home-note").textContent = "就位未完成"; logLine(`退出 3D 鼠标接管失败：${e.message}`, "e"); return false; }
+    if (!await gotoHomeByMove(arm, target, mm0, deg0)) return false;
+  } else {
+    // 没接管：让后端临时起一个 Teach 流会话回位（约 60mm/s），回完自动退出。走不通再退回 moveToPoint。
+    const r = await gotoHomeByStream(arm, target, mm0, deg0);
+    if (r === "no") return false;
+    if (r === "fallback" && !await gotoHomeByMove(arm, target, mm0, deg0)) return false;
+  }
+  return finishHome();
+}
+// 没接管时的回位：后端临时起一个 Teach 流会话（teleop_bridge 的 /api/home），走流式回位，
+// 回完或失败后自动退出接管。控制器的 moveToPoint 只有约 1mm/s（速度在控制器里设好，指令里没有
+// 速度参数），所以不再默认走它；流式这条路走不通才退回去。
+// 返回 "ok" / "fallback"（流式走不通，可以改走 moveToPoint）/ "no"（算失败，不要再让臂动）
+async function gotoHomeByStream(arm, target, mm0, deg0){
+  logLine(`就位（${ARM_LABELS[arm]}）：Teach 流回位 Δ${mm0.toFixed(1)} mm / ${deg0.toFixed(1)}°（临时会话，回完自动退出）…`);
+  $("home-note").textContent = "就位运动进行中（Teach 流）…请盯住机械臂";
+  try{ await postJSON("/api/teleop/home", {arm, target}); }
+  catch(e){
+    // 「有人推着 3D 鼠标」「恰好有人接管了」：这时候再让臂自己走会吓到人，直接算失败。
+    if (/杆量|正在接管中/.test(String(e.message))){
+      $("home-note").textContent = "就位未完成";
+      logLine(`就位没有开始：${e.message}`, "e"); return "no";
+    }
+    // 没开始就被拒（后端还没有这个接口 / 会话起不来 / 离得太远…）：退回 moveToPoint
+    logLine(`流式回位没能开始（${e.message}），改走 move_to（慢，约 1mm/s）`, "w");
+    return "fallback";
+  }
+  const r = await waitStreamHome(target, 300);
+  // 临时会话回位结束后后端会自己退出接管；等它真的退完（会话关掉、运动锁放掉）再发后面的指令
+  const released = await waitTeleopReleased();
+  if (r === "no_result"){
+    $("home-note").textContent = "就位未完成";
+    logLine(`${noResultText()}。请先点「停止接管」，确认臂停住后再试`, "e");
+    return "no";
+  }
+  if (r !== true){
+    // 用户推杆取消：尊重用户。别的原因（超时、分段时会话重开失败…）：后端已经收掉临时会话，
+    // 臂停住了，退回 moveToPoint（以前按钮走的就是这条慢路）。
+    $("home-note").textContent = "就位未完成";
+    logLine(`流式回位没走完：${r}`, "w");
+    if (!released) logLine("3D 鼠标接管没有自动退出：请点「停止接管」", "e");
+    if (!released || /推杆|被推动/.test(r)) return "no";
+    logLine("改走 move_to（慢，约 1mm/s）", "w");
+    return "fallback";
+  }
+  if (!released){
+    $("home-note").textContent = "就位未完成";
+    logLine("回位结束了，但 3D 鼠标接管没有自动退出：请点「停止接管」", "e");
+    return "no";
+  }
+  const [mm, deg] = await homeResidual(arm, target);
+  if (!(mm < 1.0 && deg < 1.0)){
+    logLine(`流式回位后残差偏大：${mm.toFixed(2)} mm / ${deg.toFixed(2)}°。改走 move_to（慢，约 1mm/s）`, "w");
+    return "fallback";
+  }
+  logLine(`就位完成：残差 ${mm.toFixed(2)} mm / ${deg.toFixed(2)}°（Teach 流）`, "s");
+  return "ok";
+}
+// moveToPoint 回位：流式回位走不通时退到这里（慢，约 1mm/s）
+async function gotoHomeByMove(arm, target, mm0, deg0){
+  logLine(`就位（${ARM_LABELS[arm]}）：直线一次到位 Δ${mm0.toFixed(1)} mm / ${deg0.toFixed(1)}°…`);
+  $("home-note").textContent = "就位运动进行中…请盯住机械臂";
+  try{
+    await postJSON("/api/robot/cmd", {op:"move_to", arm, confirm:true,
+      target:{x:target[0], y:target[1], z:target[2], rz:target[3], ry:target[4], rx:target[5]}});
+  }catch(e){ $("home-note").textContent = "就位未完成"; logLine(`就位被拒：${e.message}`, "e"); return false; }
+  // 轮询到位。moveToPoint 很慢（实测每秒几毫米），只要位姿还在往目标走就继续等
+  //（最多 180s）；5s 内没有任何进展算卡住。以前硬等 60s：离得远就报「超时未就位」，
+  // 而臂其实还在慢慢往回走——「有时回、有时不回」就是这么来的。
+  const t0 = Date.now();
+  let ok = false, last = null, lastProgress = Date.now(), stuck = false;
+  while (Date.now() - t0 < 180000){
+    await new Promise(r => setTimeout(r, 500));
+    state = await getJSON("/api/robot/state").catch(()=>state);
+    const c = ((state?.arms || {})[arm]?.pose || []).slice(0,6).map(Number);
+    if (c.length < 6) continue;
+    const [mm, deg] = poseGap(target, c);
+    if (mm < 1.0 && deg < 1.0){
+      logLine(`就位完成：残差 ${mm.toFixed(2)} mm / ${deg.toFixed(2)}°`, "s");
+      ok = true; break;
+    }
+    const gap = Math.max(mm, deg);
+    if (last === null || gap < last - 0.02){ last = gap; lastProgress = Date.now(); }
+    else if (Date.now() - lastProgress > 5000){ stuck = true; break; }
+  }
+  if (!ok){
+    logLine(stuck ? "就位卡住：5s 内位姿没有变化，请手动确认" : "就位超时（180s）未收敛，请手动确认", "w");
+    $("home-note").textContent = "就位未完成";
+    return false;
+  }
+  return true;
+}
+// 就位成功后的收尾：夹爪回到记录值
+async function finishHome(){
+  if (home.gripper != null){
+    try{
+      await postJSON("/api/robot/cmd", {op:"gripper", channel: 2, confirm:true, action:"move", position: home.gripper});
+      logLine(`夹爪设为记录值 ${home.gripper}`, "s");
+    }catch(e){ logLine("夹爪设置失败：" + e.message, "e"); }
+  }
+  $("home-note").textContent = "就位走 Teach 流（约 60mm/s；回位中推一下 3D 鼠标可取消），走不通时退回 move_to（约 1mm/s）；采集后端只存参数、不动机械臂";
+  return true;
+}
+
+// ---------------------------------------------------------------- 点动
+function buildJog(){
+  const root = $("jog-rows");
+  root.innerHTML = "";
+  root.style.gridTemplateRows = `repeat(${Math.ceil(POSE_KEYS.length / 2)}, auto)`;
+  POSE_KEYS.forEach((k, i) => {
+    const row = document.createElement("div");
+    row.className = "jogrow";
+    const ax = document.createElement("div"); ax.className = "ax"; ax.textContent = k;
+    const minus = document.createElement("button"); minus.textContent = "−"; minus.dataset.jog = i; minus.dataset.dir = "-1";
+    const val = document.createElement("div"); val.className = "val"; val.id = `jogv-${i}`; val.textContent = "—";
+    const plus = document.createElement("button"); plus.textContent = "+"; plus.dataset.jog = i; plus.dataset.dir = "1";
+    row.append(ax, minus, val, plus);
+    root.appendChild(row);
+  });
+  document.querySelectorAll("[data-jog]").forEach(btn =>
+    btn.addEventListener("click", () => jogAxis(parseInt(btn.dataset.jog, 10), parseInt(btn.dataset.dir, 10))));
+}
+function paintJogValues(){
+  const arm = $("sel-arm").value;
+  const a = state?.arms?.[arm];
+  const pose = (a?.pose || []).slice(0,6);
+  POSE_KEYS.forEach((_, i) => {
+    const el = $(`jogv-${i}`);
+    if (el) el.textContent = pose[i] != null ? Number(pose[i]).toFixed(2) : "—";
+  });
+  $("jog-state").textContent = state?.connected ? "就绪" : "无状态";
+}
+let jogBusy = false;
+async function jogAxis(idx, dir){
+  if (jogBusy){ logLine("上一条还没到位，等一下再点", "e"); return; }
+  const arm = $("sel-arm").value;
+  const a = state?.arms?.[arm];
+  const pose = (a?.pose || []).slice(0,6).map(Number);
+  if (pose.length < 6 || pose.some(Number.isNaN)){ logLine("位姿不完整，拒绝下发", "e"); return; }
+  pose[idx] += dir * parseFloat($("sel-step").value);
+  jogBusy = true;
+  try{
+    const r = await postJSON("/api/robot/cmd", {op:"cartesian", arm, confirm:true,
+      target:{x:pose[0], y:pose[1], z:pose[2], rz:pose[3], ry:pose[4], rx:pose[5]}});
+    logLine(`${ARM_LABELS[arm]} ${POSE_KEYS[idx]} ${dir>0?"+":""}${dir*parseFloat($("sel-step").value)} → 已入队`, "s");
+  }catch(e){ logLine(`jog 被拒：${e.message}`, "e"); }
+  jogBusy = false;
+}
+function paintGripper(){
+  const ee = Object.values(state?.end_effectors || {}).find(e => e.arm === "left" && e.channel === 2);
+  $("grip-cur").textContent = ee?.position_raw ?? "—";
+}
+
+// ---------------------------------------------------------------- 采集控制
+async function epStart(){
+  if (rec.state !== "armed") await saveConfig();   // armed 时配置已锁定，直接开录
+  try{
+    const r = await postJSON("/api/collector/episode/start", {});
+    logLine(`开始录制 ep${r.episode_index}（第一帧=当前位姿）：${r.dataset} · ${r.cameras} · ${Math.round(r.fps)} fps · "${r.task}"`, "s");
+  }catch(e){ logLine("开始失败：" + e.message, "e"); }
+}
+async function epArm(){
+  try{
+    const r = await postJSON("/api/collector/episode/arm", {});
+    logLine(`待命就绪：ep${r.episode_index} 已分配（${r.dataset}）· 相机预检通过 · 点「开始录制」才真正录`, "s");
+  }catch(e){ logLine("待命失败：" + e.message, "e"); }
+}
+async function epDisarm(){
+  try{
+    await postJSON("/api/collector/episode/disarm", {});
+    logLine("已取消待命，可修改配置", "s");
+  }catch(e){ logLine("取消待命失败：" + e.message, "e"); }
+}
+async function epOp(op, thenArm=false){
+  try{
+    const r = await postJSON(`/api/collector/episode/${op}`, {});
+    logLine(`${op} → ${r.state || JSON.stringify(r).slice(0,200)}`, op === "stop" ? "s" : "");
+    if (op === "stop" && r.frames != null){
+      logLine(`落盘完成：ep${r.episode_index} · ${r.frames} 帧 · ${r.seconds}s · 已追加到 ${r.dataset}`, "s");
+      loadDatasets();
+      if (thenArm){
+        // 连采流转：落盘 → 保存配置 → 回初始位姿 → 待命。
+        // 3D 鼠标接管中不再退出：回位走同一个 Teach 流会话（gotoHome 里按是否接管分流）
+        try{ await saveConfig(); }catch(e){ /* armed 前正常应成功 */ }
+        if (home && home.pose && home.pose.length >= 6){
+          logLine("回初始位姿…", "");
+          const ok = await gotoHome();
+          if (!ok){ logLine("就位未完成，不进入待命；可手动点「走到初始位姿」后重试", "e"); return r; }
+        } else {
+          // 以前这里不出声：没设初始位姿时「落盘并采下一条」直接待命，看起来就是「有时不回位」
+          logLine("没有设初始位姿，这一步不自动回位（要自动回位，先把臂摆到起点点「记当前位置」）", "w");
+        }
+        await epArm();
+      } else {
+        logLine(`可点「走到初始位姿」再点「开始录制」，或直接点「开始录制」从当前位姿采`, "");
+      }
+    }
+    return r;
+  }catch(e){ logLine(`${op} 失败：${e.message}`, "e"); return null; }
+}
+
+async function loadDatasets(){
+  try{
+    const d = await getJSON("/api/collector/datasets");
+    $("ds-table").innerHTML = "<tr><th>数据集</th><th>episodes</th><th>帧数</th><th>fps</th><th>大小</th><th>路径</th></tr>" +
+      (d.datasets || []).map(r => `<tr><td>${r.name}</td><td class="num">${r.episodes}</td><td class="num">${r.frames}</td><td class="num">${r.fps}</td><td class="num">${r.gb} GB</td><td class="num">${r.path}</td></tr>`).join("")
+      || "<tr><td colspan=6>还没有采集数据</td></tr>";
+  }catch(e){ $("ds-table").innerHTML = `<tr><td colspan=6>读取失败：${e.message}</td></tr>`; }
+}
+
+// ---------------------------------------------------------------- 绑定
+document.querySelectorAll("[data-op]").forEach(btn => btn.addEventListener("click", () => {
+  const op = btn.dataset.op;
+  const arm = $("sel-arm").value;
+  postJSON("/api/robot/cmd", {op, arm, confirm:true})
+    .then(j => logLine(`${op} → ok`, "s"))
+    .catch(e => logLine(`${op} 被拒：${e.message}`, "e"));
+}));
+document.querySelectorAll("[data-ee]").forEach(btn => btn.addEventListener("click", () => {
+  const body = {op:"gripper", channel:+btn.dataset.ch, confirm:true};
+  const action = btn.dataset.ee;
+  if (action === "move"){ body.action = "move"; body.position = +$("in-gpos").value; }
+  else body.action = action;
+  postJSON("/api/robot/cmd", body)
+    .then(() => logLine(`夹爪 ch${body.channel} ${body.action}${body.position!=null?" "+body.position:""} → 已入队`, "s"))
+    .catch(e => logLine(`夹爪被拒：${e.message}`, "e"));
+}));
+$("b-cfg-save").onclick = saveConfig;
+$("b-home-save").onclick = saveHome;
+$("b-home-goto").onclick = gotoHome;
+// 相机让出 / 恢复：别的同事临时要用相机时，不用重启采集进程
+$("b-cams-release").onclick = async () => {
+  if (rec.state && rec.state !== "idle"){ logLine(`录制/待命中（${rec.state}）不能释放相机，先停止或取消待命`, "e"); return; }
+  if (!confirm("释放相机后页面画面会变黑，其他程序就可以打开相机。\n对方用完后，回到这里点「恢复相机」。")) return;
+  try{
+    const r = await postJSON("/api/collector/cameras/release", {});
+    logLine(`相机已释放：${(r.cameras || []).join("、")}。其他程序现在可以打开`, "s");
+    await pollAll();
+  }catch(e){ logLine("释放相机失败：" + e.message, "e"); }
+};
+$("b-cams-open").onclick = async () => {
+  try{
+    const r = await postJSON("/api/collector/cameras/open", {});
+    // 2026-11-24 真机实测：头部相机几秒内回来；两个腕部相机在同一个 USB 2.0 集线器上，
+    // 模式切换时枚举会失败几次，靠自动重建约 1 分钟后恢复
+    logLine(`相机重新打开中：${(r.cameras || []).join("、")}（画面通常几秒内恢复，腕部相机可能要等 1 分钟左右；若还被别的程序占用会每 3s 重试）`, "s");
+    await pollAll();
+  }catch(e){ logLine("恢复相机失败：" + e.message, "e"); }
+};
+$("b-home-clear").onclick = async () => {
+  try{ await postJSON("/api/collector/config", {home:{arm:"left", pose:[], gripper:null}}); home = null; paintHome(); logLine("初始位姿已清除", "s"); }
+  catch(e){ logLine("清除失败：" + e.message, "e"); }
+};
+$("b-start").onclick = epStart;
+$("b-next").onclick = () => epOp("stop", true);
+$("b-disarm").onclick = epDisarm;
+$("b-pause").onclick = () => epOp("pause");
+$("b-resume").onclick = () => epOp("resume");
+$("b-stop").onclick = () => epOp("stop");
+$("sel-arm").onchange = paintJogValues;
+
+// ---------------------------------------------------------------- 3D 鼠标
+let teleopTimer = null;
+async function teleopToggle(){
+  const b = $("b-teleop");
+  if (b.dataset.on === "1"){
+    try{ await postJSON("/api/teleop/stop", {}); logLine("3D 鼠标控制已停止，网页点动恢复", "s"); }
+    catch(e){ logLine("停止失败：" + e.message, "e"); }
+    return;
+  }
+  try{
+    const r = await postJSON("/api/teleop/start", {arm: $("sel-arm").value,
+      gain_mm: +$("in-gain").value});
+    logLine(`3D 鼠标已接管 ${$("sel-arm").value} 臂：${r.note || ""}`, "s");
+  }catch(e){ logLine("3D 鼠标接管失败：" + e.message, "e"); }
+}
+async function teleopPoll(){
+  let s = null;
+  try{ s = await getJSON("/api/teleop/status"); }catch(e){ $("teleop-st").textContent = "后端不可达"; return; }
+  const b = $("b-teleop");
+  const on = s.state === "active";
+  b.dataset.on = on ? "1" : "";
+  b.textContent = on ? "■ 停止 3D 鼠标" : "接管：3D 鼠标";
+  b.className = on ? "danger" : "go";
+  $("in-gain").value = s.gain_mm; $("gain-val").textContent = s.gain_mm;
+  const vel = s.vel || {};
+  const mag = Math.max(...Object.values(vel).map(Math.abs), 0);
+  $("teleop-st").textContent = on
+    ? `${s.homing ? "回位中" : s.moving ? "运动中" : "停"} · 杆量 ${(mag*100).toFixed(0)}%`
+    : (s.device ? `设备就绪（${s.device}）` : "设备未连接");
+  if (s.error) logLine("3D 鼠标：" + s.error, "e");
+}
+$("b-teleop").onclick = teleopToggle;
+$("in-gain").onchange = async (e) => {
+  $("gain-val").textContent = e.target.value;
+  try{ await postJSON("/api/teleop/config", {gain_mm: +e.target.value}); }
+  catch(err){ logLine("增益设置失败：" + err.message, "e"); }
+};
+
+(async () => {
+  buildJog();
+  try{ await loadConfig(); }catch(e){ $("banner").style.display=""; $("banner").firstElementChild.textContent = e.message; }
+  await pollAll();
+  if (cfg && cfg.cameras) $("in-cams").value = camLines(cfg.cameras);
+  await loadDatasets();
+  setInterval(pollAll, 1000);
+  teleopPoll(); setInterval(teleopPoll, 1000);
+})();
+</script>
+</body>
+</html>

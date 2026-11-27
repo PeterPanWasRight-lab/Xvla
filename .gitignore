@@ -4,7 +4,14 @@ __pycache__/
 *.pyc
 # Published episode JSONL/summaries already tracked in runs/ remain tracked.
 # Keep new run data, memmaps, TensorBoard events and checkpoints local.
-runs/
+# runs/ 下只跟踪各 run 的评估脚本（eval/*.py、eval/*.sh），其余逐层排除。
+runs/*
+!runs/*/
+runs/*/*
+!runs/*/eval/
+runs/*/eval/*
+!runs/*/eval/*.py
+!runs/*/eval/*.sh
 checkpoints/
 *.pt
 *.pth
@@ -27,3 +34,19 @@ checkpoints/
 .vscode/
 .DS_Store
 *~
+
+# ---- HS 双臂真机工作台（Xvla）加的规则 ----
+# 数据集（GB 量级）：真机数据集、LIBERO 数据集，只留在训练机上
+datasets_real/
+libero_src/
+# 评估结果图和视频，只在本地看
+media/
+# 旧 AI 助手的工作笔记
+.workbuddy/
+# 部署前的备份、编辑器留下的备份
+backup_*/
+*.bak*
+*.orig
+# uv 的包缓存和 Python 解释器
+.uvcache/
+.uvpython/

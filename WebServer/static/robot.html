@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · HS 真机状态</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{background:var(--bg);color:var(--fg);font:13.5px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  .wrap{max-width:1440px;margin:0 auto;padding:0 22px 60px}
+
+  header{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.3px}
+  header h1 span{color:var(--accent)}
+  header .sub{color:var(--fg3);font-size:12px;font-family:var(--mono)}
+  .badges{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .badge{display:inline-flex;gap:6px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:3px 8px}
+  .badge b{color:var(--fg);font-weight:600}
+  .badge.ok{border-color:#1f5240;color:#7fdcb8}
+  .badge.warn{border-color:#5a4a1e;color:var(--warn)}
+  .badge.err{border-color:#5c2626;color:var(--err)}
+  .dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
+
+  .banner{margin:14px 0 0;padding:10px 14px;border-radius:9px;font-size:12.5px;display:flex;gap:10px;align-items:center;
+          background:#2a2417;border:1px solid #5a4a1e;color:#f0d59a}
+  .banner.live{background:#132a22;border-color:#1f5240;color:#8fe0c0}
+  .banner b{color:#fff}
+
+  .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:16px 0 4px}
+  .stat{background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:10px 13px}
+  .stat .k{font-size:10.5px;color:var(--fg3);letter-spacing:.07em;text-transform:uppercase}
+  .stat .v{font-size:18px;font-weight:600;font-family:var(--mono);margin-top:2px}
+  .stat .n{font-size:11px;color:var(--fg3)}
+
+  h3{font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);margin:26px 0 10px;display:flex;align-items:center;gap:10px}
+  h3::after{content:"";flex:1;height:1px;background:var(--line)}
+
+  .cams{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .cam{background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative;aspect-ratio:4/3;display:grid;place-items:center}
+  .cam img{width:100%;height:100%;object-fit:contain;display:block}
+  .cam .ph{color:var(--fg3);font-family:var(--mono);font-size:11.5px;text-align:center;padding:10px;line-height:1.7}
+  .cam .tag{position:absolute;top:8px;left:8px;background:rgba(10,12,16,.78);border:1px solid var(--line);border-radius:5px;
+            font-family:var(--mono);font-size:10.5px;padding:2px 7px;color:var(--fg2)}
+  .cam .tag b{color:var(--fg)}
+  .cam .rt{position:absolute;top:8px;right:8px;background:rgba(10,12,16,.78);border:1px solid var(--line);border-radius:5px;
+           font-family:var(--mono);font-size:10.5px;padding:2px 7px;color:var(--accent2)}
+  .cam .rt.bad{color:var(--warn)}
+
+  .arms{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .arm{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:14px 16px}
+  .arm .hd{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+  .arm .hd .nm{font-size:14px;font-weight:600}
+  .arm .hd .gp{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .arm .hd .sp{margin-left:auto}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .blk .ttl{font-size:10.5px;color:var(--fg3);letter-spacing:.07em;text-transform:uppercase;margin-bottom:6px}
+  .row{display:grid;grid-template-columns:38px 1fr 74px;gap:8px;align-items:center;margin:3px 0;font-family:var(--mono);font-size:11.5px}
+  .row .lb{color:var(--fg3)}
+  .row .bar{height:5px;background:#232833;border-radius:3px;overflow:hidden;position:relative}
+  .row .bar i{position:absolute;top:0;bottom:0;background:var(--accent);border-radius:3px;transition:width .08s linear,left .08s linear}
+  .row .bar i.neg{background:#7a6bd8}
+  .row .vv{text-align:right;color:var(--fg)}
+  .row.ft .bar i{background:var(--accent2)}
+  .row.ft .bar i.neg{background:#e0845f}
+
+  .ees{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .ee{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:14px 16px}
+  .ee .hd{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .ee .hd .nm{font-size:14px;font-weight:600}
+  .ee .hd .drv{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .ee .hd .st{margin-left:auto}
+  .ee .body{display:grid;grid-template-columns:104px 1fr;gap:16px;align-items:center}
+  .gauge{position:relative;width:104px;height:104px}
+  .gauge svg{transform:rotate(-90deg)}
+  .gauge .mid{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+  .gauge .mid .p{font-family:var(--mono);font-size:19px;font-weight:600;line-height:1.1}
+  .gauge .mid .l{font-size:10px;color:var(--fg3);letter-spacing:.05em}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-family:var(--mono);font-size:11.5px}
+  .kv .k{color:var(--fg3)}
+  .kv .v{text-align:right}
+  .flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .flag{font-family:var(--mono);font-size:10.5px;border-radius:5px;padding:2px 7px;border:1px solid var(--line);color:var(--fg3)}
+  .flag.on{background:#2a1c1c;border-color:#5c2626;color:var(--err)}
+  .flag.ok{background:#132a22;border-color:#1f5240;color:#7fdcb8}
+  .flag.info{background:#17233a;border-color:#2c4570;color:#8db8f5}
+
+  .panels{display:grid;grid-template-columns:320px 1fr;gap:12px;align-items:start}
+  .pane{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:14px 16px}
+  .pane .ttl{font-size:12px;font-weight:600;margin-bottom:10px}
+  .pane .hint{font-size:11.5px;color:var(--fg3);line-height:1.6;margin-bottom:10px}
+  .fg{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:center;margin:7px 0;font-size:12px}
+  .fg label{color:var(--fg2)}
+  .fg input,.fg select{background:#12151c;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:5px 8px;
+                        font-family:var(--mono);font-size:12px;width:100%}
+  .fg input:focus,.fg select:focus{outline:none;border-color:#3d5b8a}
+  button{background:#1b2740;border:1px solid #2c4570;color:#cfe0fb;border-radius:6px;padding:6px 12px;font-size:12px;
+         font-family:inherit;cursor:pointer;transition:border-color .12s,background .12s}
+  button:hover:not(:disabled){background:#22304f;border-color:#3f5f96}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:transparent;border-color:var(--line);color:var(--fg2)}
+  button.danger{background:#2a1616;border-color:#5c2626;color:#f0a0a0}
+  button.go{background:#15302a;border-color:#1f5240;color:#8fe0c0}
+  .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+
+  /* 点动面板：紧贴相机下方，边看画面边点 */
+  .jogbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-bottom:10px;
+          border-bottom:1px solid var(--line);margin-bottom:12px}
+  .jogbar label{font-size:11.5px;color:var(--fg2);white-space:nowrap}
+  .jogbar select{background:#12151c;border:1px solid var(--line);color:var(--fg);border-radius:6px;
+                 padding:4px 8px;font-family:var(--mono);font-size:12px}
+  .jogbar .sp{flex:1}
+  .jogst{font-family:var(--mono);font-size:11px;color:var(--fg3);border:1px solid var(--line);
+         border-radius:5px;padding:2px 8px;white-space:nowrap}
+  .jogst.busy{color:var(--warn);border-color:#5a4a1e;background:#241f14}
+  .jogst.err{color:var(--err);border-color:#5c2626;background:#241616}
+  .jogst.ok{color:#7fdcb8;border-color:#1f5240;background:#132a22}
+  .jogbody{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+  /* column 流向：左列 X/Y/Z，右列 Rz/Ry/Rx（关节则是 J1~J5 | J6~J9），
+     默认的 row 流向会排成 X|Y / Z|Rz / Ry|Rx，读起来串位。 */
+  .jogrows{display:grid;grid-template-columns:repeat(2,1fr);grid-auto-flow:column;gap:5px 20px}
+  .jogrow{display:grid;grid-template-columns:42px 32px 1fr 32px;gap:6px;align-items:center;
+          font-family:var(--mono);font-size:11.5px}
+  .jogrow .ax{color:var(--fg3)}
+  .jogrow .ax small{color:#4d5566;font-size:9.5px;margin-left:2px}
+  .jogrow .val{text-align:right;color:var(--fg);font-variant-numeric:tabular-nums}
+  .jogrow button{padding:1px 0;font-size:13px;line-height:1.45;font-family:var(--mono);border-radius:5px;
+                 min-width:0;background:#1b2740;border:1px solid #2c4570;color:#cfe0fb;cursor:pointer}
+  .jogrow button:hover:not(:disabled){background:#22304f;border-color:#3f5f96}
+  .jogrow button:disabled{opacity:.28;cursor:not-allowed}
+  .jogbody .log{height:auto;min-height:150px;max-height:230px;margin-top:0}
+
+  .eectrl{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .eecd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .eecd .nm{font-size:13.5px;font-weight:600}
+  .eecd .drv{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .eecd .badge{margin-left:auto}
+  .eecur{display:flex;gap:16px;font-family:var(--mono);font-size:11.5px;color:var(--fg3);margin-bottom:8px}
+  .eecur b{color:var(--fg);font-weight:600}
+  .eebar{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .eebar .slider{flex:1;margin:0}
+  .eebar b{font-family:var(--mono);font-size:12px;min-width:32px;text-align:right}
+  .eectrl .errs{min-height:14px;margin-top:6px}
+
+  /* 数字孪生：live 关节角直接灌 URDF */
+  .twin{display:grid;grid-template-columns:1fr 292px;gap:12px;align-items:stretch}
+  .twin .stage{position:relative;background:#0a0c11;border:1px solid var(--line);border-radius:11px;
+               overflow:hidden;height:540px;min-width:0}
+  .twin .stage canvas{display:block;width:100%;height:100%}
+  .twin .ov{position:absolute;left:11px;top:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+  .twin .ovr{position:absolute;right:11px;top:10px;display:flex;gap:6px}
+  .twin .ovb{position:absolute;right:11px;bottom:10px;font-family:var(--mono);font-size:10.5px;color:var(--fg3)}
+  .twin .loading{position:absolute;inset:0;display:grid;place-content:center;gap:8px;text-align:center;
+                 color:var(--fg2);font-family:var(--mono);font-size:12px;background:#0a0c11}
+  .twin .loading .bar{width:210px;height:4px;background:#1d222c;border-radius:3px;overflow:hidden}
+  .twin .loading .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .twin .side{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:12px 13px;
+              display:flex;flex-direction:column;gap:7px;min-width:0}
+  .twin .side .hd{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+  .twin .side .hd .nm{font-size:12.5px;font-weight:600}
+  .twin .side .hd .badge{margin-left:auto}
+  .twin .grp{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);
+             margin:6px 0 1px;display:flex;gap:6px;align-items:center}
+  .twin .grp::after{content:"";flex:1;height:1px;background:var(--line)}
+  .jt{display:grid;grid-template-columns:30px 1fr 60px;gap:7px;align-items:center;
+      font-family:var(--mono);font-size:11px}
+  .jt .k{color:var(--fg3)}
+  .jt .b{height:4px;background:#232833;border-radius:3px;overflow:hidden;position:relative}
+  .jt .b i{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--accent);border-radius:3px}
+  .jt .b i.neg{background:#7a6bd8}
+  .jt .v{text-align:right;color:var(--fg);font-variant-numeric:tabular-nums}
+  .jt.bad .v{color:var(--warn)}
+  .twin .tips{font-size:11px;color:var(--fg3);line-height:1.65;margin-top:auto;padding-top:8px;
+              border-top:1px solid var(--line)}
+  .twin .tips code{color:var(--fg2)}
+
+  .ctrls{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}  .grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .grid6 .cell label{display:block;font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin-bottom:2px}
+  .grid6 .cell input{width:100%;background:#12151c;border:1px solid var(--line);color:var(--fg);border-radius:6px;
+                     padding:5px 7px;font-family:var(--mono);font-size:12px}
+  .slider{width:100%;accent-color:var(--accent)}
+  .log{margin-top:12px;background:#0b0d12;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+       font-family:var(--mono);font-size:11px;color:var(--fg2);height:112px;overflow:auto;white-space:pre-wrap}
+  .log .t{color:var(--fg3)}
+  .log .e{color:var(--err)}
+  .log .s{color:var(--accent2)}
+
+  .errs{margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--warn)}
+  footer{margin-top:30px;color:var(--fg3);font-size:11.5px;border-top:1px solid var(--line);padding-top:12px;line-height:1.7}
+  @media (max-width:1180px){
+    .stats{grid-template-columns:repeat(3,1fr)}
+    .arms,.ees,.cams{grid-template-columns:1fr}
+    .panels,.ctrls{grid-template-columns:1fr}
+    .jogbody{grid-template-columns:1fr}
+    .jogrows{grid-template-columns:1fr}
+    .eectrl{grid-template-columns:1fr}
+    .twin{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Xvla · <span>HS 双臂真机</span></h1>
+    <span class="sub" id="ctrl-addr">—</span>
+    <div class="badges">
+      <span class="badge" id="b-link"><span class="dot"></span>链路 <b>—</b></span>
+      <span class="badge" id="b-sys">sysState <b>—</b></span>
+      <span class="badge" id="b-fast">采样 <b>—</b></span>
+      <span class="badge" id="b-motion">运动 <b>—</b></span>
+      <a class="badge" href="/">← 主页</a>
+    </div>
+  </header>
+
+  <div class="banner" id="banner"><span>正在连接状态桥…</span></div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">采样频率</div><div class="v" id="s-fast">—</div><div class="n" id="s-fast-n">目标 10 ms</div></div>
+    <div class="stat"><div class="k">单周期耗时</div><div class="v" id="s-cycle">—</div><div class="n" id="s-cycle-n">— 次 TCP 往返</div></div>
+    <div class="stat"><div class="k">视觉频率</div><div class="v" id="s-vis">—</div><div class="n" id="s-vis-n">目标 100 ms</div></div>
+    <div class="stat"><div class="k">系统状态</div><div class="v" id="s-sys">—</div><div class="n" id="s-sys-n">0 = 无报警</div></div>
+    <div class="stat"><div class="k">左臂 Z</div><div class="v" id="s-lz">—</div><div class="n">mm</div></div>
+    <div class="stat"><div class="k">右臂 Z</div><div class="v" id="s-rz">—</div><div class="n">mm</div></div>
+  </div>
+
+  <h3>相机（奥比中光）</h3>
+  <div class="cams" id="cams"></div>
+
+  <h3>数字孪生 · HSR-ER-DR705_full</h3>
+  <div class="twin">
+    <div class="stage" id="twin-stage">
+      <div class="loading" id="twin-loading">
+        <div>正在加载 URDF 与网格…</div>
+        <div class="bar"><i id="twin-bar"></i></div>
+        <div id="twin-loadtxt" style="font-size:11px;color:var(--fg3)">—</div>
+      </div>
+      <div class="ov">
+        <span class="badge" id="twin-src"><span class="dot"></span>等待状态快照</span>
+        <span class="badge" id="twin-rate">—</span>
+      </div>
+      <div class="ovr">
+        <button class="ghost" id="twin-live">跟随中</button>
+        <button class="ghost" data-view="reset">复位视角</button>
+        <button class="ghost" data-view="front">正视</button>
+        <button class="ghost" data-view="side">侧视</button>
+      </div>
+      <div class="ovb" id="twin-hint">拖拽旋转 · 滚轮缩放 · 右键平移</div>
+    </div>
+    <div class="side">
+      <div class="hd">
+        <span class="nm">关节回读</span>
+        <span class="badge" id="twin-badge">—</span>
+      </div>
+      <div class="grp">左臂 gp=2</div>
+      <div id="twin-left"></div>
+      <div class="grp">右臂 gp=1</div>
+      <div id="twin-right"></div>
+      <div class="tips">
+        腰 <code>waist</code> 与头 <code>H1/H2</code> 控制器没给出（gp=0 的三个数含义待确认），暂固定为 0。<br>
+        末端开合按 <code>0 = 全开 / 255 = 全闭</code> 折成指关节角。
+      </div>
+    </div>
+  </div>
+
+  <h3>点动（Jog）</h3>
+  <div class="pane">
+    <div class="jogbar">
+      <label>机械臂</label>
+      <select id="sel-arm"><option value="left">左臂 gp=2</option><option value="right">右臂 gp=1</option></select>
+      <label>模式</label>
+      <select id="sel-mode"><option value="cartesian">笛卡尔位姿</option><option value="joint">关节位置</option></select>
+      <label>步长</label>
+      <select id="sel-step">
+        <option value="0.1">0.1</option>
+        <option value="0.2">0.2</option>
+        <option value="0.5">0.5</option>
+        <option value="1" selected>1</option>
+        <option value="2">2</option>
+        <option value="5">5</option>
+        <option value="10">10</option>
+        <option value="15">15</option>
+        <option value="20">20</option>
+      </select>
+      <span class="jogst" id="jog-state">—</span>
+      <span class="sp"></span>
+      <button class="go" data-op="enable_all">全部轴组上使能</button>
+      <button class="go" data-op="enable">上使能（选中臂）</button>
+      <button class="ghost" data-op="stop">停止运动</button>
+      <button class="danger" data-op="estop">急停（全轴组）</button>
+      <button class="go" id="b-teleop">接管：3D 鼠标</button>
+      <span class="jogst" id="teleop-st">—</span>
+    </div>
+    <div class="jogbody">
+      <div>
+        <div class="jogrows" id="jog-rows"></div>
+        <div class="hint" id="jog-hint" style="margin:12px 0 0">每点一次 = 当前位姿 ± 步长。</div>
+      </div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <h3>夹爪 / 灵巧手</h3>
+  <div class="eectrl">
+    <div class="pane">
+      <div class="eecd">
+        <span class="nm">左臂夹爪</span>
+        <span class="drv">乐博 LMG-90 · ch2</span>
+        <span class="badge" id="eecdst-2">—</span>
+      </div>
+      <div class="eecur">
+        <span>当前 <b id="eepos-2">—</b> / 255</span>
+        <span>目标 <b id="eetgt-2">—</b></span>
+        <span id="eeoc-2">—</span>
+      </div>
+      <div class="eebar">
+        <input class="slider" id="in-close-2" type="range" min="0" max="255" step="1" value="128">
+        <b id="lb-2">128</b>
+      </div>
+      <div class="btnrow">
+        <button class="go" data-op="open" data-ch="2">张开</button>
+        <button class="go" data-op="close" data-ch="2">闭合</button>
+        <button data-op="moveee" data-ch="2">按滑块下发</button>
+      </div>
+      <div class="errs" id="eeerr-2"></div>
+    </div>
+
+    <div class="pane">
+      <div class="eecd">
+        <span class="nm">右臂灵巧手</span>
+        <span class="drv">Linkerhand O6 · ch1</span>
+        <span class="badge" id="eecdst-1">—</span>
+      </div>
+      <div class="eecur">
+        <span>当前 <b id="eepos-1">—</b> / 255</span>
+        <span>目标 <b id="eetgt-1">—</b></span>
+        <span id="eeoc-1">—</span>
+      </div>
+      <div class="eebar">
+        <input class="slider" id="in-close-1" type="range" min="0" max="255" step="1" value="128">
+        <b id="lb-1">128</b>
+      </div>
+      <div class="btnrow">
+        <button class="go" data-op="open" data-ch="1">张开</button>
+        <button class="go" data-op="close" data-ch="1">闭合</button>
+        <button data-op="moveee" data-ch="1">按滑块下发</button>
+      </div>
+      <div class="errs" id="eeerr-1"></div>
+    </div>
+  </div>
+  <div class="hint" style="margin:8px 0 0">行程 <code>0=全开 / 255=全闭</code>。两个末端是<b>独立通道</b>，可以同时各自设定，互不影响。</div>
+
+  <h3>机械臂</h3>
+  <div class="arms" id="arms"></div>
+
+  <h3>末端执行器</h3>
+  <div class="ees" id="ees"></div>
+
+  <h3>采样与绝对目标</h3>
+  <div class="panels">
+    <div class="pane">
+      <div class="ttl">采样周期</div>
+      <div class="hint">视觉按 100 ms、其余按 10 ms 起步。改完立即生效，写入状态桥内存，重启失效。</div>
+      <div class="fg"><label>视觉周期 ms</label><input id="in-vis" type="number" min="20" max="5000" step="10" value="100"></div>
+      <div class="fg"><label>状态周期 ms</label><input id="in-fast" type="number" min="2" max="1000" step="1" value="10"></div>
+      <div class="btnrow"><button id="btn-apply">应用</button><button class="ghost" id="btn-default">恢复默认</button></div>
+    </div>
+
+    <div class="pane">
+      <div class="ttl">绝对目标（一次性下发）</div>
+      <div class="hint" id="tgt-hint">笛卡尔绝对目标：<code>moveToPoint(bisJoint=false)</code>，单位 mm + 度（ZYX）。单步上限 5 mm / 2°。</div>
+      <div class="grid6" id="grid-cart">
+        <div class="cell"><label>X</label><input id="t-x" type="number" step="0.1"></div>
+        <div class="cell"><label>Y</label><input id="t-y" type="number" step="0.1"></div>
+        <div class="cell"><label>Z</label><input id="t-z" type="number" step="0.1"></div>
+        <div class="cell"><label>Rz</label><input id="t-rz" type="number" step="0.1"></div>
+        <div class="cell"><label>Ry</label><input id="t-ry" type="number" step="0.1"></div>
+        <div class="cell"><label>Rx</label><input id="t-rx" type="number" step="0.1"></div>
+      </div>
+      <div class="grid6" id="grid-joint" style="display:none">
+        <div class="cell"><label>J1</label><input id="j-1" type="number" step="0.1"></div>
+        <div class="cell"><label>J2</label><input id="j-2" type="number" step="0.1"></div>
+        <div class="cell"><label>J3</label><input id="j-3" type="number" step="0.1"></div>
+        <div class="cell"><label>J4</label><input id="j-4" type="number" step="0.1"></div>
+        <div class="cell"><label>J5</label><input id="j-5" type="number" step="0.1"></div>
+        <div class="cell"><label>J6</label><input id="j-6" type="number" step="0.1"></div>
+      </div>
+      <div class="btnrow">
+        <button class="ghost" id="btn-cur">读取当前值</button>
+        <button class="go" data-op="move">下发目标</button>
+      </div>
+      <div class="errs" id="errs"></div>
+    </div>
+  </div>
+
+  <footer>
+    只读链路：TCP 25000 纯查询，不使能、不建 Teach_Move、不占 InPos 通道，可与现场采集/遥操作并行。<br>
+    状态桥运行在 <code>gm-OMEN</code>（有线 <code>192.168.1.242</code> → 控制器 <code>192.168.1.10</code>）；
+    训练服务器 <code>ps</code> 的 TCP 能连上 25000 但应用层无应答，因此由本页后端代理。
+  </footer>
+</div>
+
+<script>
+const ARM_LABELS = {left:"左臂", right:"右臂"};
+const POSE_KEYS = ["X","Y","Z","Rz","Ry","Rx"];
+const JOINT_KEYS = ["J1","J2","J3","J4","J5","J6","J7","J8","J9"];
+const FT_KEYS = ["Fx","Fy","Fz","Tx","Ty","Tz"];
+const ME_STATE = {
+  link_error:{t:"链路异常", c:"err"}, stalled:{t:"卡阻", c:"err"}, grasped:{t:"已夹持", c:"ok"},
+  moving:{t:"运动中", c:"info"}, idle:{t:"空闲", c:"off"}, disabled:{t:"未启用", c:"off"}, unknown:{t:"未知", c:"off"}
+};
+
+let state = null;
+let cfg = {fast_period_ms: 10, vision_period_ms: 100};
+let camSeqs = {};
+// 状态桥时钟 - 本机时钟（秒）。gm-OMEN 与浏览器所在机器没做 NTP 对齐，实测差 ~2 s，
+// 所以「这一帧多旧」必须用 /api/robot/state 里的 server_ts 现场标一次，不能直接相减。
+let clockSkew = 0;
+function noteServerTs(serverTs, rttMs){
+  if(!Number.isFinite(serverTs)) return;
+  const sample = serverTs - (Date.now()/1000 - (rttMs||0)/2000);
+  clockSkew = clockSkew ? clockSkew*0.7 + sample*0.3 : sample;
+}
+let camBoxes = {};
+let motionAllowed = false;
+let LIMITS = {step_mm: 5, step_deg: 2, step_joint: 2};
+
+// 点动（jog）状态机。
+// moveToPoint 是**异步排队**的：上一条没走完就发下一条，控制器会直接把后一条丢掉
+// （现场实测）。所以点一次之后必须等它到位再允许下一次，否则界面显示"已下发"
+// 而机械臂根本没动。
+const JOG_TOL = 0.05;        // mm / 度，认为已到位的容差
+const JOG_TIMEOUT_MS = 25000;
+let jog = {busy:false, kind:"pose", arm:null, target:null, t0:0};
+
+function el(tag, cls, text){const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e;}
+function fmt(v, d=2){ return (v==null||Number.isNaN(v)) ? "—" : Number(v).toFixed(d); }
+
+function logLine(msg, kind){
+  const box = document.getElementById("log");
+  const line = document.createElement("div");
+  const t = new Date().toLocaleTimeString("zh-CN",{hour12:false});
+  line.innerHTML = `<span class="t">${t}</span> <span class="${kind||""}">${msg}</span>`;
+  box.appendChild(line);
+  while(box.children.length > 120) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ---------------------------------------------------------------- cameras
+function buildCameras(){
+  const root = document.getElementById("cams");
+  root.innerHTML = "";
+  (state?.cameras || []).forEach(cam => {
+    const box = el("div","cam");
+    box.id = "cam-" + cam.name;
+    const tag = el("div","tag"); tag.innerHTML = `<b>${cam.name}</b> ${cam.serial}`;
+    const rt = el("div","rt"); rt.id = "rt-" + cam.name;
+    const img = document.createElement("img"); img.alt = cam.name; img.style.display = "none";
+    const ph = el("div","ph", "初始化中…");
+    box.append(img, ph, tag, rt);
+    root.appendChild(box);
+    camBoxes[cam.name] = {box, img, ph, rt, seq:-1, url:null};
+  });
+}
+
+async function pullFrame(name){
+  const c = camBoxes[name];
+  if(!c) return;
+  try{
+    const q = c.seq >= 0 ? `?since=${c.seq}` : "";
+    const r = await fetch(`/api/robot/frame/${name}${q}`, {cache:"no-store"});
+    if(r.status === 204) return;
+    if(!r.ok){
+      let detail = "";
+      try{ detail = (await r.json()).error || ""; }catch(_){}
+      c.ph.textContent = detail || `HTTP ${r.status}`;
+      c.ph.style.display = ""; c.img.style.display = "none";
+      c.rt.textContent = "无帧"; c.rt.classList.add("bad");
+      return;
+    }
+    const blob = await r.blob();
+    c.seq = parseInt(r.headers.get("X-Frame-Seq") || "0", 10);
+    const fts = parseFloat(r.headers.get("X-Frame-Ts") || "");
+    if(c.url) URL.revokeObjectURL(c.url);
+    c.url = URL.createObjectURL(blob);
+    c.img.src = c.url;
+    c.img.style.display = ""; c.ph.style.display = "none";
+    c.rt.classList.remove("bad");
+    // 端到端「帧龄」= 浏览器收到时 - 相机拍摄时（用标定过的时钟偏差折算）
+    const age = Number.isFinite(fts) ? Math.max(0, (Date.now()/1000 - fts + clockSkew) * 1000) : null;
+    c.rt.textContent = age == null ? `${Math.round(blob.size/1024)} KB`
+                                   : `${Math.round(blob.size/1024)} KB · ${Math.round(age)} ms`;
+    c.rt.classList.toggle("bad", age != null && age > 400);
+  }catch(e){
+    c.ph.textContent = "拉帧失败：" + e.message; c.ph.style.display = "";
+  }
+}
+
+let camTimer = null;
+function scheduleCameras(){
+  if(camTimer) clearTimeout(camTimer);
+  const names = Object.keys(camBoxes);
+  const step = Math.max(20, cfg.vision_period_ms);
+  camTimer = setTimeout(async () => {
+    // 串行拉三路会让每路周期 = step + 3×RTT（实测 166 ms、4.8 Hz）；并行后 ≈ step + RTT
+    await Promise.all(names.map(pullFrame));
+    scheduleCameras();
+  }, step);
+}
+
+// ---------------------------------------------------------------- arms
+function barRow(label, value, scale, cls){
+  const row = el("div","row"+(cls?" "+cls:""));
+  row.append(el("div","lb",label));
+  const bar = el("div","bar"); const fill = el("i");
+  const ratio = Math.max(-1, Math.min(1, value / (scale || 1)));
+  if(ratio >= 0){ fill.style.left = "50%"; fill.style.width = (ratio*50) + "%"; }
+  else { fill.classList.add("neg"); fill.style.left = (50 + ratio*50) + "%"; fill.style.width = (-ratio*50) + "%"; }
+  bar.appendChild(fill);
+  row.append(bar, el("div","vv", fmt(value, 3)));
+  return row;
+}
+
+function renderArms(){
+  const root = document.getElementById("arms");
+  if(!root.children.length || root.dataset.sig !== (state?.arm_specs||[]).map(a=>a.name+a.gp).join()){
+    root.innerHTML = "";
+    (state?.arm_specs || []).forEach(spec => {
+      const box = el("div","arm"); box.id = "arm-" + spec.name;
+      box.innerHTML = `
+        <div class="hd">
+          <span class="nm">${ARM_LABELS[spec.name]||spec.name}</span>
+          <span class="gp">gp=${spec.gp} · teach=${spec.teach_gpnum ?? "—"}</span>
+          <span class="sp badge" id="armst-${spec.name}">—</span>
+        </div>
+        <div class="cols">
+          <div class="blk"><div class="ttl">关节角（度 / mm）</div><div id="joints-${spec.name}"></div></div>
+          <div class="blk"><div class="ttl">笛卡尔位姿 · TCP 命令系 <span style="float:right;font-weight:400;color:var(--dim);font-size:11px" id="flange-${spec.name}"></span></div><div id="pose-${spec.name}"></div></div>
+        </div>
+        <div class="cols" style="margin-top:12px">
+          <div class="blk" style="grid-column:1/-1"><div class="ttl">六维力矩（控制器原始单位）</div><div id="ft-${spec.name}"></div></div>
+        </div>`;
+      root.appendChild(box);
+    });
+    root.dataset.sig = (state?.arm_specs||[]).map(a=>a.name+a.gp).join();
+  }
+
+  (state?.arms ? Object.entries(state.arms) : []).forEach(([name, arm]) => {
+    const badge = document.getElementById("armst-" + name);
+    if(badge){
+      const errs = (arm.errors||[]).length;
+      badge.textContent = errs ? `${errs} 项异常` : "正常";
+      badge.className = "badge " + (errs ? "warn" : "ok");
+    }
+    const jb = document.getElementById("joints-" + name);
+    if(jb){
+      jb.innerHTML = "";
+      const joints = arm.joints || [];
+      const scale = Math.max(5, ...joints.slice(0,7).map(v=>Math.abs(v)));
+      joints.slice(0,7).forEach((v,i)=>jb.appendChild(barRow(JOINT_KEYS[i]||("J"+(i+1)), v, scale)));
+    }
+    const pb = document.getElementById("pose-" + name);
+    if(pb){
+      pb.innerHTML = "";
+      const pose = arm.pose || [];
+      pose.slice(0,6).forEach((v,i)=>{
+        const scale = i < 3 ? 800 : 180;
+        pb.appendChild(barRow(POSE_KEYS[i], v, scale));
+      });
+    }
+    const flangeEl = document.getElementById("flange-" + name);
+    if(flangeEl){
+      const f = arm.flange_pose;
+      flangeEl.textContent = f ? `法兰 ${f[0].toFixed(1)}, ${f[1].toFixed(1)}, ${f[2].toFixed(1)}` : "";
+    }
+    const fb = document.getElementById("ft-" + name);
+    if(fb){
+      fb.innerHTML = "";
+      const ft = arm.force || [];
+      const scale = Math.max(0.5, ...ft.map(v=>Math.abs(v)));
+      ft.forEach((v,i)=>fb.appendChild(barRow(FT_KEYS[i], v, scale, "ft")));
+    }
+  });
+}
+
+// ---------------------------------------------------------------- end effectors
+function gaugeSvg(pct, color){
+  const r = 42, c = 2*Math.PI*r, off = c * (1 - pct/100);
+  return `<svg width="104" height="104" viewBox="0 0 104 104">
+    <circle cx="52" cy="52" r="${r}" fill="none" stroke="#232833" stroke-width="9"/>
+    <circle cx="52" cy="52" r="${r}" fill="none" stroke="${color}" stroke-width="9"
+      stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}"/>
+  </svg>`;
+}
+
+function renderEEs(){
+  const root = document.getElementById("ees");
+  const ees = state?.end_effectors ? Object.entries(state.end_effectors) : [];
+  const sig = ees.map(([k])=>k).join();
+  if(root.dataset.sig !== sig){
+    root.innerHTML = "";
+    ees.forEach(([name])=>{
+      const box = el("div","ee"); box.id = "ee-" + name;
+      box.innerHTML = `
+        <div class="hd"><span class="nm" id="eenm-${name}">—</span>
+          <span class="drv" id="eedrv-${name}">—</span>
+          <span class="st badge" id="eest-${name}">—</span></div>
+        <div class="body">
+          <div class="gauge"><div id="gauge-${name}"></div>
+            <div class="mid"><div class="p" id="eepos-${name}">—</div><div class="l">闭合度 %</div></div></div>
+          <div>
+            <div class="kv" id="eekv-${name}"></div>
+            <div class="flags" id="eeft-${name}"></div>
+          </div>
+        </div>`;
+      root.appendChild(box);
+    });
+    root.dataset.sig = sig;
+  }
+
+  ees.forEach(([name, e])=>{
+    const kindLabel = e.kind === "dexterous" ? "灵巧手" : "电动夹爪";
+    document.getElementById("eenm-"+name).textContent = `${kindLabel} · ${e.arm==="left"?"左臂":"右臂"}`;
+    document.getElementById("eedrv-"+name).textContent = `${e.driver||"?"} · ch${e.channel}`;
+    const st = document.getElementById("eest-"+name);
+    const meta = ME_STATE[e.motion_state] || ME_STATE.unknown;
+    st.textContent = meta.t;
+    st.className = "badge " + (meta.c === "err" ? "err" : meta.c === "ok" ? "ok" : meta.c === "info" ? "" : "warn");
+
+    const pct = e.closure_pct ?? 0;
+    const color = meta.c === "err" ? "#ef5f5f" : meta.c === "ok" ? "#39d0a3" : "#4f9cf9";
+    document.getElementById("gauge-"+name).innerHTML = gaugeSvg(pct, color);
+    document.getElementById("eepos-"+name).textContent = fmt(pct, 1);
+
+    const kv = document.getElementById("eekv-"+name);
+    kv.innerHTML = "";
+    const rows = [
+      ["行程 raw", `${e.position_raw ?? "—"} / 255`],
+      ["目标 raw", e.target_raw ?? "—"],
+      ["grasped", e.grasped == null ? "—" : (e.grasped === 1 ? "1 已夹持" : e.grasped === 0 ? "0 未夹持" : `${e.grasped} 异常`)],
+      ["ocstatus", e.closing ? "1 闭合中" : "0 张开/静止"],
+      ["驱动 status", `${e.status_code ?? "—"} ${e.state ?? ""}`],
+      ["目标力", e.target_force == null ? "—" : `${e.target_force} %`],
+      ["目标速度", e.target_speed == null ? "—" : `${e.target_speed} %`],
+      ["电流 raw", e.current_raw ?? "—"],
+      ["母线电压", e.bus_voltage ?? "—"],
+      ["温度", e.temperature ?? "—"]
+    ];
+    rows.forEach(([k,v])=>{
+      const kd = el("div","k",k), vd = el("div","v", String(v));
+      kv.append(kd, vd);
+    });
+
+    const flags = document.getElementById("eeft-"+name);
+    flags.innerHTML = "";
+    const add = (txt, cls) => flags.appendChild(el("span","flag "+(cls||""), txt));
+    add(e.enabled ? "通道已启用" : "通道未启用", e.enabled ? "info" : "on");
+    if(e.motion_state === "link_error") add("链路异常／未上电", "on");
+    if(e.motion_state === "stalled") add("卡阻（位置 400ms 未变 + 闭合中）", "on");
+    if(e.grasped === 1) add("夹到物体", "ok");
+    if(e.stalled === false && e.motion_state === "moving") add("运动中", "info");
+    (e.errors||[]).forEach(x=>add(x, "on"));
+  });
+}
+
+// ---------------------------------------------------------------- 末端通道
+// 两个末端是独立通道，各给一块面板：不需要先切下拉再操作。
+const EE_CHANNEL = {1:"右臂灵巧手", 2:"左臂夹爪"};
+
+function renderEEChannels(){
+  if(!state) return;
+  const byChannel = {};
+  Object.values(state.end_effectors || {}).forEach(e => { byChannel[e.channel] = e; });
+
+  [1, 2].forEach(ch => {
+    const e = byChannel[ch];
+    const st  = document.getElementById(`eecdst-${ch}`);
+    const pos = document.getElementById(`eepos-${ch}`);
+    const tgt = document.getElementById(`eetgt-${ch}`);
+    const oc  = document.getElementById(`eeoc-${ch}`);
+    const err = document.getElementById(`eeerr-${ch}`);
+    if(!st) return;
+
+    if(!e){
+      st.textContent = "无此通道"; st.className = "badge";
+      pos.textContent = tgt.textContent = "—"; oc.textContent = "";
+      err.textContent = "";
+      return;
+    }
+    const meta = ME_STATE[e.motion_state] || ME_STATE.unknown;
+    st.textContent = meta.t;
+    st.className = "badge " + (meta.c === "err" ? "err" : meta.c === "ok" ? "ok" : meta.c === "info" ? "" : "warn");
+    pos.textContent = e.position_raw ?? "—";
+    tgt.textContent = e.target_raw ?? "—";
+    // 不要直接信 ocstatus：现场见过 status=2（空闲）+ ocstatus=1（闭合中）
+    // 同时出现的组合，位置离目标差一百多个 raw，实际是这条指令没生效。
+    // 以「到位」为准更诚实。
+    const bits = [];
+    if(e.motion_state === "moving") bits.push("运动中");
+    if(e.motion_state === "stalled")  bits.push("卡阻");
+    if(e.grasped === 1)               bits.push("已夹持");
+    if(e.motion_state === "idle" && !e.arrived && e.target_raw != null) bits.push("未到位");
+    oc.textContent = bits.join(" · ");
+
+    err.textContent = (e.errors || []).join(" | ");
+
+    // 链路真的断了就别让按钮发无效指令
+    document.querySelectorAll(`[data-ch="${ch}"]`).forEach(b => {
+      b.disabled = !motionAllowed || e.motion_state === "link_error" || e.enabled === false;
+    });
+  });
+}
+
+// ---------------------------------------------------------------- state
+function renderTop(){
+  if(!state) return;
+  document.getElementById("ctrl-addr").textContent = state.ip || "—";
+  const link = document.getElementById("b-link");
+  link.className = "badge " + (state.connected ? "ok" : "err");
+  link.querySelector("b").textContent = state.connected ? "已连接" : "断开";
+
+  const sys = document.getElementById("b-sys");
+  sys.className = "badge " + (state.sys_state === 0 ? "ok" : "err");
+  sys.querySelector("b").textContent = state.sys_state == null ? "—" : state.sys_state;
+
+  const f = document.getElementById("b-fast");
+  f.querySelector("b").textContent = state.fast_hz ? state.fast_hz.toFixed(1) + " Hz" : "—";
+
+  const m = document.getElementById("b-motion");
+  m.className = "badge " + (motionAllowed ? "warn" : "ok");
+  m.querySelector("b").textContent = motionAllowed ? "已启用" : "只读";
+
+  // 周期目标以快照为准：状态桥是唯一真相，页面不再自己写死默认值。
+  if (state.fast_period_ms != null) cfg.fast_period_ms = state.fast_period_ms;
+  if (state.vision_period_ms != null) cfg.vision_period_ms = state.vision_period_ms;
+  document.getElementById("s-fast").textContent = state.fast_hz ? state.fast_hz.toFixed(1) : "—";
+  document.getElementById("s-fast-n").textContent = `目标 ${cfg.fast_period_ms} ms`;
+  document.getElementById("s-cycle").textContent = (state.last_fast_ms ?? 0).toFixed(1) + " ms";
+  document.getElementById("s-cycle-n").textContent =
+    (state.commands_per_cycle ?? "—") + " 次 TCP 往返";
+  document.getElementById("s-vis").textContent = state.vision_hz ? state.vision_hz.toFixed(1) : "—";
+  document.getElementById("s-vis-n").textContent = `目标 ${cfg.vision_period_ms} ms`;
+  document.getElementById("s-sys").textContent = state.sys_state == null ? "—" : state.sys_state;
+  document.getElementById("s-sys-n").textContent = state.sys_state === 0 ? "无报警" : "有报警，检查控制器";
+  const lz = state.arms?.left?.pose?.[2], rz = state.arms?.right?.pose?.[2];
+  document.getElementById("s-lz").textContent = fmt(lz, 1);
+  document.getElementById("s-rz").textContent = fmt(rz, 1);
+
+  const banner = document.getElementById("banner");
+  if(!state.connected){
+    banner.className = "banner";
+    banner.innerHTML = `<b>控制器未连接</b>：${state.setup_error || "状态桥未拿到 25000 端口应答"}。页面仍在轮询，恢复后自动接上。`;
+  } else if(!motionAllowed){
+    banner.className = "banner";
+    banner.innerHTML = `<b>只读模式</b>：采样全程走 TCP 纯查询，不下发任何运动。控制面板可见但被服务端拒绝（403）。去掉 <code>--no-motion</code> 重启状态桥即可。`;
+  } else {
+    banner.className = "banner live";
+    banner.innerHTML = `<b>运动已启用</b>：单步硬限 <b>${LIMITS.step_mm} mm / ${LIMITS.step_deg}°</b>，超限服务端直接拒绝；<code>moveToPoint</code> 是异步排队，手别连点。`;
+  }
+
+  const errs = state.errors || [];
+  document.getElementById("errs").textContent = errs.length ? "错误：" + errs.join(" | ") : "";
+  const camBad = (state.cameras||[]).filter(c=>c.state!=="streaming").map(c=>`${c.name}:${c.state}`);
+  document.getElementById("b-vis")?.remove();
+  if(camBad.length){
+    const b = el("span","badge warn"); b.id="b-vis"; b.textContent = "相机 " + camBad.join(",");
+    document.querySelector(".badges").insertBefore(b, document.getElementById("b-motion"));
+  }
+}
+
+async function pollState(){
+  try{
+    const t0 = performance.now();
+    const r = await fetch("/api/robot/state", {cache:"no-store"});
+    const j = await r.json();
+    noteServerTs(j.server_ts, performance.now() - t0);
+    if(j.error) throw new Error(j.error);
+    const firstLoad = !state;
+    state = j;
+    // 数字孪生模块（/twin/urdf_twin.js）从这里取快照，不跟轮询耦合
+    window.__hsState = j;
+    if(firstLoad){ buildCameras(); buildJog(); }
+    renderTop(); renderArms(); renderEEs(); renderJog(); renderEEChannels();
+    if(firstLoad && j.cameras?.length) scheduleCameras();
+  }catch(e){
+    const banner = document.getElementById("banner");
+    banner.className = "banner";
+    banner.innerHTML = `<b>状态桥不可达</b>：${e.message}。在 gm-OMEN 上确认 <code>robot_bridge.py</code> 在跑。`;
+    document.getElementById("b-link").className = "badge err";
+  }
+}
+
+// ---------------------------------------------------------------- jog
+function jogAxisMeta(){
+  return document.getElementById("sel-mode").value === "cartesian" ? POSE_KEYS : JOINT_KEYS;
+}
+
+function buildJog(){
+  const root = document.getElementById("jog-rows");
+  const mode = document.getElementById("sel-mode").value;
+  const keys = mode === "cartesian" ? POSE_KEYS : JOINT_KEYS;
+  root.innerHTML = "";
+  // 两列纵向填充：先算每列行数，再让 grid 按列往下排
+  root.style.gridTemplateRows = `repeat(${Math.ceil(keys.length / 2)}, auto)`;
+  keys.forEach((k, i) => {
+    const row = el("div","jogrow");
+    row.append(el("div","ax", k));
+    const minus = el("button","", "−"); minus.dataset.jog = String(i); minus.dataset.dir = "-1";
+    const val = el("div","val","—"); val.id = `jogv-${i}`;
+    const plus = el("button","", "+"); plus.dataset.jog = String(i); plus.dataset.dir = "1";
+    row.append(minus, val, plus);
+    root.appendChild(row);
+  });
+  setJogState(motionAllowed ? "就绪" : "只读", motionAllowed ? "" : "err");
+  document.querySelectorAll("[data-jog]").forEach(btn => {
+    btn.addEventListener("click", () => jogAxis(parseInt(btn.dataset.jog,10), parseInt(btn.dataset.dir,10)));
+  });
+  updateJogHint();
+}
+
+function updateJogHint(){
+  const hint = document.getElementById("jog-hint");
+  if(!hint) return;
+  if(!motionAllowed){
+    hint.innerHTML = "状态桥处于<b>只读模式</b>，点动会被服务端拒绝（403）。重启时去掉 <code>--no-motion</code>。";
+    return;
+  }
+  hint.innerHTML = document.getElementById("sel-mode").value === "cartesian"
+    ? `每点一次 = 当前 TCP 位姿 ± 步长（mm / 度，ZYX 欧拉）。单步硬限 <b>${LIMITS.step_mm} mm / ${LIMITS.step_deg}°</b>，超限服务端直接拒绝。`
+    : `每点一次 = 当前关节角 ± 步长（度；<b>J5 是直线轴，单位 mm</b>）。<code>bisJoint</code> 已于 2026-11-20 真机验证。`;
+}
+
+function renderJog(){
+  if(!state) return;
+  const arm = document.getElementById("sel-arm").value;
+  const a = state.arms?.[arm];
+  const mode = document.getElementById("sel-mode").value;
+  const series = (mode === "cartesian" ? a?.pose : a?.joints) || [];
+  const n = mode === "cartesian" ? 6 : JOINT_KEYS.length;
+  for(let i = 0; i < n; i++){
+    const box = document.getElementById(`jogv-${i}`);
+    if(box) box.textContent = series[i] == null ? "—" : Number(series[i]).toFixed(mode === "cartesian" ? 3 : 2);
+  }
+  // 到位判定：拿最新采样跟下发的目标比
+  if(jog.busy){
+    const cur = jog.kind === "pose" ? series : series;
+    if(jogSettled(cur)){
+      jog.busy = false;
+      setJogState(`到位（${((Date.now()-jog.t0)/1000).toFixed(1)} s）`, "ok");
+      logLine(`jog ${jog.arm} 到位，用时 ${((Date.now()-jog.t0)/1000).toFixed(1)} s`, "s");
+    }else if(Date.now() - jog.t0 > JOG_TIMEOUT_MS){
+      jog.busy = false;
+      setJogState("超时未到位", "err");
+      logLine(`jog ${jog.arm} 超时未到位，请用示教器确认当前位置`, "e");
+    }
+  }
+  document.querySelectorAll("[data-jog]").forEach(b => { b.disabled = jog.busy || !motionAllowed; });
+}
+
+function jogSettled(cur){
+  if(!jog.target || !cur || cur.length < jog.target.length) return true;
+  let worst = 0;
+  for(let i = 0; i < jog.target.length; i++){
+    let d = Number(cur[i]) - jog.target[i];
+    if(jog.kind === "pose" && i >= 3) d = ((d + 180) % 360 + 360) % 360 - 180;
+    worst = Math.max(worst, Math.abs(d));
+  }
+  return worst <= JOG_TOL;
+}
+
+function setJogState(text, cls){
+  const box = document.getElementById("jog-state");
+  if(!box) return;
+  box.textContent = text;
+  box.className = "jogst " + (cls || "");
+}
+
+async function jogAxis(idx, dir){
+  if(!motionAllowed){ logLine("只读模式，点动被禁用", "e"); return; }
+  if(jog.busy){ logLine("上一条还没到位，等一下再点（控制器会丢弃排队指令）", "e"); return; }
+  const arm = document.getElementById("sel-arm").value;
+  const a = state?.arms?.[arm];
+  if(!a){ logLine(`还没拿到 ${ARM_LABELS[arm] || arm} 的状态`, "e"); return; }
+
+  const mode = document.getElementById("sel-mode").value;
+  const step = parseFloat(document.getElementById("sel-step").value);
+  let body, label;
+
+  if(mode === "cartesian"){
+    const pose = (a.pose || []).slice(0,6).map(Number);
+    if(pose.length < 6 || pose.some(Number.isNaN)){ logLine("位姿不完整，拒绝下发", "e"); return; }
+    pose[idx] += dir * step;
+    body = {op:"cartesian", arm, confirm:true,
+            target:{x:pose[0], y:pose[1], z:pose[2], rz:pose[3], ry:pose[4], rx:pose[5]}};
+    jog.target = pose; jog.kind = "pose";
+    label = POSE_KEYS[idx];
+  }else{
+    const joints = (a.joints || []).slice(0,9).map(Number);
+    if(joints.length <= idx){ logLine(`该臂没有 J${idx+1} 的反馈`, "e"); return; }
+    joints[idx] += dir * step;
+    body = {op:"joint", arm, confirm:true, joints};
+    jog.target = joints; jog.kind = "joint";
+    label = JOINT_KEYS[idx];
+  }
+
+  jog.busy = true; jog.arm = arm; jog.t0 = Date.now();
+  setJogState("运动中…", "busy");
+  document.querySelectorAll("[data-jog]").forEach(b => { b.disabled = true; });
+  try{
+    const r = await postJSON("/api/robot/cmd", body);
+    const res = r.result || {};
+    const delta = res.delta ? `Δ=[${res.delta.join(", ")}]` : "";
+    logLine(`${ARM_LABELS[arm]||arm} ${label} ${dir>0?"+":""}${dir*step} → 已入队 ${delta}`, "s");
+  }catch(e){
+    jog.busy = false;
+    setJogState("被拒", "err");
+    logLine(`jog 被拒：${e.message}`, "e");
+    document.querySelectorAll("[data-jog]").forEach(b => { b.disabled = !motionAllowed; });
+  }
+}
+
+// ---------------------------------------------------------------- controls
+function postJSON(url, body){
+  return fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)})
+    .then(async r => {
+      const j = await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      return j;
+    });
+}
+
+function fillCurrent(){
+  const arm = document.getElementById("sel-arm").value;
+  const a = state?.arms?.[arm];
+  if(!a){ logLine("还没有 " + arm + " 的采样数据", "e"); return; }
+  (a.pose||[]).slice(0,6).forEach((v,i)=>document.getElementById("t-"+["x","y","z","rz","ry","rx"][i]).value = v.toFixed(3));
+  (a.joints||[]).slice(0,6).forEach((v,i)=>document.getElementById("j-"+(i+1)).value = v.toFixed(3));
+  logLine(`已填入 ${ARM_LABELS[arm]} 当前位姿/关节`);
+}
+
+function applyPeriods(fast, vis){
+  return postJSON("/api/robot/config", {fast_period_ms: fast, vision_period_ms: vis})
+    .then(j=>{
+      cfg.fast_period_ms = j.fast_period_ms; cfg.vision_period_ms = j.vision_period_ms;
+      document.getElementById("in-fast").value = j.fast_period_ms;
+      document.getElementById("in-vis").value = j.vision_period_ms;
+      logLine(`采样周期已更新：状态 ${j.fast_period_ms} ms / 视觉 ${j.vision_period_ms} ms`, "s");
+      scheduleCameras();
+    }).catch(e=>logLine("设置失败：" + e.message, "e"));
+}
+
+// 3D 鼠标接管
+async function teleopToggle(){
+  const b = document.getElementById("b-teleop");
+  if (b.dataset.on === "1"){
+    try{ await fetch("/api/teleop/stop", {method:"POST"}); logLine("3D 鼠标控制已停止", "s"); }
+    catch(e){ logLine("停止失败：" + e.message, "e"); }
+    return;
+  }
+  try{
+    const r = await (await fetch("/api/teleop/start", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({arm: document.getElementById("sel-arm").value})})).json();
+    if (r.error) throw new Error(r.error);
+    logLine("3D 鼠标已接管：" + (r.note || ""), "s");
+  }catch(e){ logLine("接管失败：" + e.message, "e"); }
+}
+async function teleopPoll(){
+  let s = null;
+  try{ s = await (await fetch("/api/teleop/status")).json(); }
+  catch(e){ document.getElementById("teleop-st").textContent = "后端不可达"; return; }
+  const b = document.getElementById("b-teleop");
+  const on = s.state === "active";
+  b.dataset.on = on ? "1" : "";
+  b.textContent = on ? "■ 停止 3D 鼠标" : "接管：3D 鼠标";
+  b.className = on ? "danger" : "go";
+  document.getElementById("teleop-st").textContent = on
+    ? `${s.moving ? "运动中" : "停"}`
+    : (s.device ? "设备就绪" : "设备未连接");
+  if (s.error) logLine("3D 鼠标：" + s.error, "e");
+}
+document.getElementById("b-teleop").onclick = teleopToggle;
+
+function onCommand(op){
+  const arm = document.getElementById("sel-arm").value;
+  const mode = document.getElementById("sel-mode").value;
+  let body = {op, arm, confirm:true};
+  if(op === "move"){
+    if(mode === "cartesian"){
+      const keys = [["x","x"],["y","y"],["z","z"],["rz","rz"],["ry","ry"],["rx","rx"]];
+      const target = {};
+      for(const [k,id] of keys){
+        const v = parseFloat(document.getElementById("t-"+id).value);
+        if(Number.isNaN(v)){ logLine("目标位姿有空值", "e"); return; }
+        target[k] = v;
+      }
+      body.op = "cartesian"; body.target = target;
+    }else{
+      const joints = [];
+      for(let i=1;i<=6;i++){
+        const v = parseFloat(document.getElementById("j-"+i).value);
+        if(Number.isNaN(v)){ logLine("关节目标有空值", "e"); return; }
+        joints.push(v);
+      }
+      body.op = "joint"; body.joints = joints;
+    }
+  }
+  postJSON("/api/robot/cmd", body)
+    .then(j=>{
+      let text = JSON.stringify(j.result);
+      if(text.length > 300) text = text.slice(0,300) + "…";
+      logLine(`${op}(${arm}) → ${text}`, "s");
+    })
+    .catch(e=>logLine(`${op}(${arm}) 被拒：${e.message}`, "e"));
+}
+
+function onEE(op, channel){
+  if(!Number.isFinite(channel)){ logLine("未知末端通道", "e"); return; }
+  const body = {op:"gripper", channel, confirm:true};
+  if(op === "open" || op === "close") body.action = op;
+  if(op === "moveee"){ body.action = "move"; body.position = parseInt(document.getElementById("in-close-" + channel).value, 10); }
+  postJSON("/api/robot/cmd", body)
+    .then(j=>logLine(`gripper ch${channel} ${body.action} → ${JSON.stringify(j.result).slice(0,200)}`, "s"))
+    .catch(e=>logLine(`gripper ch${channel} ${body.action} 被拒：${e.message}`, "e"));
+}
+
+function bindUI(){
+  document.querySelectorAll("[data-op]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const op = btn.dataset.op;
+      if(op === "move" || op === "enable" || op === "enable_all" || op === "disable" || op === "stop" || op === "estop") onCommand(op);
+      else onEE(op, parseInt(btn.dataset.ch, 10));
+    });
+  });
+  document.getElementById("sel-mode").addEventListener("change", e=>{
+    const joint = e.target.value === "joint";
+    document.getElementById("grid-cart").style.display = joint ? "none" : "";
+    document.getElementById("grid-joint").style.display = joint ? "" : "none";
+    buildJog();
+    document.getElementById("tgt-hint").innerHTML = joint
+      ? "关节绝对目标：<code>moveToPoint(bisJoint=true)</code>。J5 是直线轴（mm），其余为度。"
+      : "笛卡尔绝对目标：<code>moveToPoint(bisJoint=false)</code>，单位 mm + 度（ZYX）。";
+  });
+  document.getElementById("sel-arm").addEventListener("change", ()=>renderJog());
+  document.getElementById("sel-step").addEventListener("change", ()=>updateJogHint());
+  document.getElementById("btn-cur").addEventListener("click", fillCurrent);
+  document.getElementById("btn-apply").addEventListener("click", ()=>{
+    const fast = parseFloat(document.getElementById("in-fast").value);
+    const vis = parseFloat(document.getElementById("in-vis").value);
+    applyPeriods(fast, vis);
+  });
+  document.getElementById("btn-default").addEventListener("click", ()=>applyPeriods(10, 100));
+  [1, 2].forEach(ch=>{
+    const slid = document.getElementById("in-close-" + ch);
+    if(slid) slid.addEventListener("input", e=>{
+      document.getElementById("lb-" + ch).textContent = e.target.value;
+    });
+  });
+}
+
+async function boot(){
+  bindUI();
+  logLine("页面已加载，开始轮询 /api/robot/state");
+  try{
+    const r = await fetch("/api/robot/health", {cache:"no-store"});
+    const j = await r.json();
+    motionAllowed = !!j.allow_motion;
+    if(j.limits) LIMITS = j.limits;
+    logLine(`状态桥 pid=${j.pid} 控制器=${j.ip} 运动=${motionAllowed?"启用":"只读"}`, motionAllowed?"": "s");
+  }catch(e){ logLine("健康检查失败：" + e.message, "e"); }
+  await pollState();
+  setInterval(pollState, 200);
+  teleopPoll(); setInterval(teleopPoll, 1000);
+}
+boot();
+</script>
+
+<!-- ---------------------------------------------------------------- 数字孪生 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/twin/three/three.module.js",
+    "three/addons/": "/twin/three/addons/"
+  }
+}
+</script>
+<script type="module">
+import { createTwin } from "/twin/urdf_twin.js";
+
+const stage = document.getElementById("twin-stage");
+const loading = document.getElementById("twin-loading");
+const bar = document.getElementById("twin-bar");
+const loadtxt = document.getElementById("twin-loadtxt");
+const badge = document.getElementById("twin-badge");
+const src = document.getElementById("twin-src");
+const rateEl = document.getElementById("twin-rate");
+const liveBtn = document.getElementById("twin-live");
+const AJ = ["J1","J2","J3","J4","J5","J6","J7"];
+
+// 侧栏 7 行 × 2：名字 / 限位条 / 数值
+const rowEls = {left:{}, right:{}};
+function buildRows(which, host){
+  AJ.forEach((n) => {
+    const row = document.createElement("div");
+    row.className = "jt";
+    row.innerHTML = `<span class="k">${n}</span><span class="b"><i></i></span><span class="v">—</span>`;
+    host.appendChild(row);
+    rowEls[which][n] = row;
+  });
+}
+buildRows("left", document.getElementById("twin-left"));
+buildRows("right", document.getElementById("twin-right"));
+
+// 数字显示**控制器原始值**（与上方关节卡一致），进度条用折算进限位后的角度画。
+// J5 读数 452.99 / J7 读数 -358 这类超一圈的值，模型里按周期折叠，视觉上等价。
+function paintRow(row, j){
+  const v = row.querySelector(".v");
+  const i = row.querySelector(".b i");
+  const num = Number.isFinite(j.raw) ? j.raw : j.cur / Math.PI * 180;
+  const deg = j.cur / Math.PI * 180;
+  v.textContent = Number.isFinite(num) ? num.toFixed(1) : "—";
+  row.classList.toggle("bad", !!j.clamped);
+  const lo = j.lower, hi = j.upper;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !Number.isFinite(deg)) {
+    i.style.width = "0";
+    return;
+  }
+  const span = hi - lo || 1;
+  const t = Math.min(1, Math.max(0, (deg - lo) / span));
+  i.classList.toggle("neg", !!j.clamped);
+  i.style.width = (j.clamped ? 100 : t * 100) + "%";
+}
+
+async function bootTwin(){
+  try{
+    const twin = await createTwin(stage, {
+      onProgress: (d, t) => {
+        bar.style.width = (100 * d / t).toFixed(0) + "%";
+        loadtxt.textContent = `网格 ${d}/${t}`;
+      },
+    });
+    window.__twin = twin;
+    loading.remove();
+    twin.applyState(window.__hsState);
+    const jn = twin.joints;
+
+    // 120 ms 刷一次侧栏（比 200 ms 的快照略快，肉眼看着是连续的）
+    setInterval(() => {
+      const st = window.__hsState;
+      twin.applyState(st);
+      for (const side of ["left", "right"]) {
+        const suf = side === "left" ? "_L" : "_R";
+        AJ.forEach((n) => {
+          const j = jn.get(n + suf);
+          const row = rowEls[side][n];
+          if (!j || !row) return;
+          paintRow(row, j);
+        });
+      }
+      const arms = st?.arms;
+      if (arms){
+        const ok = (arms.left?.joints?.length || 0) >= 7 && (arms.right?.joints?.length || 0) >= 7;
+        src.className = "badge " + (ok ? "ok" : "warn");
+        src.innerHTML = ok ? `<span class="dot"></span>关节同步 ${st.fast_hz ?? "—"} Hz`
+                           : `<span class="dot"></span>关节数据不完整`;
+        rateEl.textContent = twin.live ? "跟随中" : "已冻结";
+        rateEl.className = "badge " + (twin.live ? "ok" : "");
+        const over = [];
+        for (const side of ["left", "right"]) for (const n of AJ){
+          const j = jn.get(n + (side === "left" ? "_L" : "_R"));
+          if (j && j.clamped) over.push(n + (side === "left" ? "_L" : "_R"));
+        }
+        badge.textContent = over.length ? over.join(",") + " 超限" : "14 轴同步";
+        badge.className = "badge " + (over.length ? "warn" : "ok");
+      }
+    }, 120);
+
+    liveBtn.onclick = () => {
+      twin.setLive(!twin.live);
+      liveBtn.textContent = twin.live ? "跟随中" : "已冻结";
+      liveBtn.className = twin.live ? "ghost" : "ghost danger";
+    };
+    for (const b of document.querySelectorAll("[data-view]")){
+      b.onclick = () => {
+        const v = b.dataset.view;
+        if (v === "reset") twin.resetView();
+        else if (v === "front") twin.frontView();
+        else twin.sideView();
+      };
+    }
+  }catch(e){
+    console.error(e);
+    loading.innerHTML = `<div style="color:var(--err)">孪生窗口加载失败</div><div style="font-size:11px">${e.message}</div>`;
+  }
+}
+bootTwin();
+</script>
+</body>
+</html>

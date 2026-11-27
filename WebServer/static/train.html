@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · 训练控制台</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow:hidden}
+  .app{display:grid;grid-template-columns:392px minmax(0,1fr);grid-template-rows:46px minmax(0,1fr);height:100%}
+  header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  header h1{font-size:13px;font-weight:600;margin:0;letter-spacing:.3px}
+  header h1 span{color:var(--accent)}
+  a.back{color:var(--fg3);text-decoration:none;font-family:var(--mono);font-size:11px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg3)}
+  a.back:hover{color:var(--fg)}
+  .badges{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}
+  .badge{display:inline-flex;gap:5px;align-items:center;font-family:var(--mono);font-size:10.5px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:2px 7px}
+  .badge b{color:var(--fg);font-weight:600}
+  .badge.warn{border-color:#5a4a1e;color:var(--warn)}
+  .badge.live{border-color:#1f6b52;color:var(--accent2)}
+
+  aside{background:var(--bg2);border-right:1px solid var(--line);overflow:auto;padding:12px 14px 90px;min-height:0;position:relative}
+  main{overflow:auto;padding:14px 16px 40px;min-height:0}
+
+  .sect{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+  .sect:first-child{margin-top:4px}
+  .sect .hint{margin-left:auto;text-transform:none;letter-spacing:0;font-size:11px;color:var(--fg3)}
+
+  .field{display:grid;grid-template-columns:1fr 128px;gap:8px;align-items:center;margin-bottom:7px}
+  .field label{font-size:12px;color:var(--fg2)}
+  .field label small{display:block;color:var(--fg3);font-size:10.5px;line-height:1.3}
+  input,select{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;outline:none;padding:5px 8px;width:100%}
+  input:focus,select:focus{border-color:var(--accent)}
+  input[type=checkbox]{width:auto;accent-color:var(--accent)}
+  .field.check{grid-template-columns:1fr auto}
+  button{font:inherit;cursor:pointer;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:6px 11px}
+  button:hover{background:#252a35;border-color:#3a4150}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#08111f;font-weight:600}
+  button.primary:disabled{opacity:.45;cursor:not-allowed}
+  button.danger{background:#3a1c1c;border-color:#6b2b2b;color:#ffb3b3}
+  button.danger:hover{background:#4a2222}
+  button.on{border-color:var(--accent);color:var(--accent)}
+
+  .presets{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+  .presets button{text-align:left;font-size:11.5px;padding:7px 10px;line-height:1.4}
+  .presets button b{display:block;font-weight:600;font-size:12px}
+  .presets button span{color:var(--fg3);font-size:10.5px;font-family:var(--mono)}
+
+  .fixedbox{background:#14171f;border:1px dashed #2d3442;border-radius:8px;padding:9px 11px;font-family:var(--mono);font-size:10.8px;color:var(--fg3);line-height:1.75}
+  .fixedbox b{color:var(--fg2);font-weight:600}
+
+  .preflight{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .pf{display:grid;grid-template-columns:16px 1fr;gap:8px;padding:6px 10px;font-size:11.5px;border-bottom:1px solid #20242e;align-items:start}
+  .pf:last-child{border-bottom:0}
+  .pf .dot{width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--fg3)}
+  .pf.ok .dot{background:var(--accent2)}
+  .pf.warn .dot{background:var(--warn)}
+  .pf.error .dot{background:var(--err)}
+  .pf .lb{color:var(--fg)}
+  .pf .dt{color:var(--fg3);font-size:10.8px;font-family:var(--mono);word-break:break-all}
+  .pf .dt button{margin-top:6px;padding:3px 9px;font-size:10.8px}
+  .pf .dt .pw{height:3px;background:#232833;border-radius:2px;overflow:hidden;margin-top:6px;max-width:280px}
+  .pf .dt .pw i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+
+  .sticky-actions{position:sticky;bottom:0;background:linear-gradient(to top,var(--bg2) 62%,transparent);padding:10px 0 0;display:flex;gap:8px;margin-top:12px}
+  .sticky-actions button{flex:1}
+
+  .cmd{font-family:var(--mono);font-size:10.5px;color:var(--fg3);background:#0c0e13;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:10px;white-space:pre-wrap;word-break:break-all;line-height:1.7;max-height:96px;overflow:auto}
+
+  .status{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+  .status .cell{background:var(--bg2);padding:9px 11px}
+  .status .k{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+  .status .v{font-family:var(--mono);font-size:15px;margin-top:2px;color:var(--fg)}
+  .status .v small{font-size:10.5px;color:var(--fg3);margin-left:3px}
+  .progress{height:4px;background:#232833;border-radius:2px;overflow:hidden;margin-top:10px}
+  .progress i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0%}
+
+  .chartbox{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px 8px;margin-bottom:12px}
+  .chartbox .head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .chartbox .head strong{font-size:12px;font-weight:600}
+  .chartbox .head .lg{display:flex;gap:10px;margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--fg2);align-items:center}
+  .chartbox .head .lg i{display:inline-block;width:10px;height:2.5px;margin-right:4px;vertical-align:middle}
+  canvas.plot{width:100%;display:block}
+
+  .runbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .runbar select{width:auto;min-width:200px}
+  .runbar .sp{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--fg3)}
+
+  pre.log{font-family:var(--mono);font-size:10.8px;line-height:1.65;color:#b9c2d0;background:#0b0d12;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0;height:236px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  pre.log .l-err{color:#ff9b9b}
+  pre.log .l-ok{color:#8fe0c0}
+  .empty{color:var(--fg3);font-size:12px;padding:14px 2px}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#2a3040;border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="back" href="/">← 主页</a>
+    <h1>Xvla<span> · </span>训练控制台</h1>
+    <span style="color:var(--fg3);font-size:11.5px;font-family:var(--mono)">train.py · distill(SigLIP) → flow matching</span>
+    <div class="badges" id="badges"><span class="badge">加载中…</span></div>
+  </header>
+
+  <aside>
+    <div class="sect">数据集 <span class="hint" id="src-hint">—</span></div>
+    <div class="field">
+      <label>数据源<small>训练读的是缓存，缓存由它生成</small></label>
+      <select id="source"></select>
+    </div>
+
+    <div class="sect">推荐配方 <span class="hint">点一下套用</span></div>
+    <div class="presets" id="presets"></div>
+
+    <div class="sect">数据 / 模型</div>
+    <div class="field">
+      <label>图像尺寸 <small>决定用哪份缓存；128 是 README 好成绩那版</small></label>
+      <select id="image_size"><option value="96">96 px</option><option value="128">128 px</option></select>
+    </div>
+    <div class="field">
+      <label>动作块长度 horizon <small>一次预测 16 步、执行前 5 步再重规划</small></label>
+      <input id="horizon" type="number" min="1" step="1" value="16">
+    </div>
+
+    <div class="sect">两阶段步数</div>
+    <div class="field">
+      <label>蒸馏步数 <small>对齐 SigLIP patch 特征，只训视觉塔</small></label>
+      <input id="distill_steps" type="number" min="0" step="100" value="3000">
+    </div>
+    <div class="field">
+      <label>蒸馏 batch size</label>
+      <input id="distill_batch_size" type="number" min="1" step="1" value="16">
+    </div>
+    <div class="field">
+      <label>流匹配步数 <small>全模型训练（含动作专家）</small></label>
+      <input id="steps" type="number" min="0" step="500" value="10000">
+    </div>
+    <div class="field">
+      <label>训练 batch size <small>64 是 README 好成绩那版</small></label>
+      <input id="batch_size" type="number" min="1" step="8" value="64">
+    </div>
+
+    <div class="sect">视觉塔复用</div>
+    <div class="field">
+      <label style="display:flex;gap:8px;align-items:flex-start">
+        <input id="init_on" type="checkbox" style="width:auto;margin-top:3px">
+        <span>复用已蒸馏的视觉塔 <small style="display:block">跳过蒸馏这 3000 步。仅同 image_size / 同视觉塔结构可用；换数据集不会报错，但等于拿旧分布的特征起步</small></span>
+      </label>
+    </div>
+    <div class="field" id="init_row" style="display:none">
+      <label>视觉塔来源 <small>auto = runs/ 下同尺寸最新那份 vision_distilled.pt</small></label>
+      <input id="init_vision" type="text" value="auto" spellcheck="false">
+    </div>
+
+    <div class="sect">优化器</div>
+    <div class="field">
+      <label>学习率 <small>warmup 100 步 + cosine 退火到 10%</small></label>
+      <input id="lr" type="text" value="3e-4">
+    </div>
+    <div class="field">
+      <label>优化器</label>
+      <select id="optimizer"><option value="adamw">adamw</option><option value="muon">muon</option></select>
+    </div>
+    <div class="field check">
+      <label>EMA <small>对权重做滑动平均，推理用平均后的</small></label>
+      <input id="ema_on" type="checkbox" checked>
+    </div>
+    <div class="field">
+      <label>EMA 衰减</label>
+      <input id="ema" type="number" min="0" max="0.9999" step="0.0005" value="0.999">
+    </div>
+    <div class="field check">
+      <label>颜色抖动 <small>亮度/对比度扰动，防过拟合</small></label>
+      <input id="color_jitter" type="checkbox" checked>
+    </div>
+    <div class="field">
+      <label>随机种子</label>
+      <input id="seed" type="number" step="1" value="0">
+    </div>
+
+    <div class="sect">运行时</div>
+    <div class="field">
+      <label>运行名 <small>输出在 runs/&lt;name&gt;/</small></label>
+      <input id="name" type="text" value="libero_v2">
+    </div>
+    <div class="field">
+      <label>GPU</label>
+      <select id="device"></select>
+    </div>
+    <div class="field check">
+      <label>torch.compile <small>首次编译多花几十秒，之后更快</small></label>
+      <input id="compile" type="checkbox" checked>
+    </div>
+    <div class="field">
+      <label>每 N 步存快照 <small>0 = 只存 latest.pt</small></label>
+      <input id="save_every" type="number" min="0" step="250" value="0">
+    </div>
+    <div class="field">
+      <label>日志</label>
+      <select id="logger">
+        <option value="tensorboard">tensorboard</option>
+        <option value="none">none</option>
+        <option value="wandb">wandb</option>
+      </select>
+    </div>
+    <div class="field check">
+      <label>续训 <small>从 runs/&lt;name&gt;/latest.pt 接着跑，配置须一致</small></label>
+      <input id="resume" type="checkbox">
+    </div>
+
+    <div class="sect">train.py 内写死、控制台改不了</div>
+    <div class="fixedbox" id="fixedbox">—</div>
+
+    <div class="sect">预检 <span class="hint" id="pf-summary">—</span></div>
+    <div class="preflight" id="preflight"><div class="pf"><span class="dot"></span><span class="lb">点击「重新预检」</span></div></div>
+    <div class="cmd" id="cmd">—</div>
+
+    <div class="sticky-actions">
+      <button id="start" class="primary">开始训练</button>
+      <button id="stop" class="danger">停止</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="status" id="status">
+      <div class="cell"><div class="k">状态</div><div class="v" id="st-state">—</div></div>
+      <div class="cell"><div class="k">阶段</div><div class="v" id="st-phase">—</div></div>
+      <div class="cell"><div class="k">步数</div><div class="v" id="st-step">—</div></div>
+      <div class="cell"><div class="k">loss</div><div class="v" id="st-loss">—</div></div>
+      <div class="cell"><div class="k">ETA</div><div class="v" id="st-eta">—</div></div>
+      <div class="cell"><div class="k">显存</div><div class="v" id="st-vram">—</div></div>
+    </div>
+    <div class="progress"><i id="bar"></i></div>
+
+    <div class="runbar" style="margin-top:12px">
+      <span style="font-size:12px;color:var(--fg2)">查看曲线</span>
+      <select id="run-select"></select>
+      <button id="refresh">刷新</button>
+      <button id="follow" class="on">跟随训练中</button>
+      <span class="sp" id="curve-note">—</span>
+    </div>
+
+    <div class="chartbox">
+      <div class="head"><strong>流匹配 loss（train/loss + val/loss）</strong>
+        <div class="lg" id="lg1"></div></div>
+      <canvas class="plot" id="c-loss" height="230"></canvas>
+    </div>
+
+    <div class="chartbox">
+      <div class="head"><strong>蒸馏 loss（SigLIP 特征对齐）</strong><div class="lg" id="lg2"></div></div>
+      <canvas class="plot" id="c-distill" height="150"></canvas>
+    </div>
+
+    <div class="chartbox">
+      <div class="head"><strong>吞吐与显存</strong><div class="lg" id="lg3"></div></div>
+      <canvas class="plot" id="c-perf" height="150"></canvas>
+    </div>
+
+    <div class="sect" style="margin-top:18px">实时日志 <span class="hint" id="log-hint">—</span></div>
+    <pre class="log" id="log">（还没有日志）</pre>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const S = { meta: null, system: null, active: null, curveRun: null, logOffset: 0, logRun: null, follow: true, timer: null };
+const PALETTE = ["#4f9cf9", "#39d0a3", "#f2b544", "#ef5f5f", "#b07cf7", "#38c6d9"];
+const fmt = (v, d = 3) => (v === null || v === undefined || Number.isNaN(v) ? "—" : (typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : String(v)));
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  return body;
+}
+async function postJSON(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+// ---------------------------------------------------------------- 表单
+const FIELDS = ["name", "source", "image_size", "horizon", "distill_steps", "distill_batch_size",
+  "steps", "batch_size", "lr", "optimizer", "ema", "color_jitter", "compile", "save_every",
+  "seed", "device", "logger", "resume"];
+
+function collect() {
+  const p = {};
+  for (const f of FIELDS) {
+    const el = $(f);
+    if (!el) continue;
+    if (el.type === "checkbox") p[f] = el.checked;
+    else if (el.type === "number") p[f] = el.value === "" ? 0 : Number(el.value);
+    else p[f] = el.value;
+  }
+  p.lr = Number(p.lr);
+  p.ema = $("ema_on").checked ? Number($("ema").value) : null;
+  // 复用视觉塔：勾了就下发路径，没勾就显式 null（trainer 里 None = 不启用）
+  p.init_vision = $("init_on").checked ? (($("init_vision").value || "").trim() || "auto") : null;
+  return p;
+}
+
+// 勾选后：禁用蒸馏步数（设 0 并记住原值），取消时还原
+let distillMemo = null;
+function syncInit() {
+  const on = $("init_on").checked;
+  $("init_row").style.display = on ? "" : "none";
+  const ds = $("distill_steps");
+  if (on) {
+    if (distillMemo === null) distillMemo = ds.value;
+    ds.value = 0;
+    ds.disabled = true;
+  } else {
+    ds.disabled = false;
+    if (distillMemo !== null) { ds.value = distillMemo; distillMemo = null; }
+  }
+}
+
+function fill(p) {
+  for (const f of FIELDS) {
+    const el = $(f);
+    if (!el || !(f in p)) continue;
+    if (el.type === "checkbox") el.checked = !!p[f];
+    else if (p[f] !== null && p[f] !== undefined) el.value = p[f];
+  }
+  if ("ema" in p) { $("ema_on").checked = p.ema !== null && p.ema !== undefined; if (p.ema != null) $("ema").value = p.ema; }
+  updateEmaState();
+  // 预置配方会改蒸馏步数；若勾着「复用视觉塔」，重新压回 0
+  if ($("init_on") && $("init_on").checked) { distillMemo = null; syncInit(); }
+  schedulePreflight();
+}
+function updateEmaState() { $("ema").disabled = !$("ema_on").checked; }
+
+// ---------------------------------------------------------------- 初始化
+async function boot() {
+  S.meta = await getJSON("/api/train/meta");
+  S.system = await getJSON("/api/system");
+
+  $("fixedbox").innerHTML = Object.entries(S.meta.fixed).map(([k, v]) =>
+    `<div><b>${k}</b> = ${typeof v === "number" ? v : v}</div>`).join("");
+
+  $("device").innerHTML = (S.system.gpus.length ? S.system.gpus : [{ index: 0, name: "cuda", used_mb: 0, total_mb: 0, util: 0 }])
+    .map((g) => `<option value="cuda:${g.index}">cuda:${g.index} · ${g.name.replace("NVIDIA ", "")} · ${g.used_mb}/${g.total_mb} MiB</option>`).join("");
+  // 默认挑当前占用最小的卡（同账号可能有人在跑别的任务）
+  const pick = S.system.gpus.slice().sort((a, b) => a.used_mb - b.used_mb)[0];
+  $("device").value = `cuda:${pick ? pick.index : 0}`;
+
+  const { datasets } = await getJSON("/api/datasets");
+  $("source").innerHTML = datasets.map((d) => `<option value="${d.id}">${d.id} · ${d.total_episodes} ep</option>`).join("")
+    || '<option value="libero_src">libero_src</option>';
+  $("src-hint").textContent = S.system.caches.map((c) =>
+    `${c.image_size}px·${(c.source || "").split("/").pop() || "?"}${c.complete ? "" : "(半成品)"}`).join(" · ") || "无缓存";
+
+  $("presets").innerHTML = Object.entries(S.meta.presets).map(([k, v]) =>
+    `<button data-preset="${k}"><b>${v.label}</b><span>${Object.entries(v.values).map(([a, b]) => `${a}=${b === null ? "off" : b}`).join("  ")}</span></button>`).join("");
+  for (const b of document.querySelectorAll("[data-preset]")) {
+    b.onclick = () => {
+      const v = S.meta.presets[b.dataset.preset].values;
+      for (const [k, val] of Object.entries(v)) {
+        const el = $(k);
+        if (!el) continue;
+        if (k === "ema") { $("ema_on").checked = val !== null; if (val != null) $("ema").value = val; continue; }
+        if (el.type === "checkbox") el.checked = !!val; else el.value = val;
+      }
+      updateEmaState();
+      schedulePreflight();
+    };
+  }
+
+  fill(S.meta.defaults);
+  // fill() 会把 device 覆盖成 train.py 的默认 "cuda"（不是合法 option），所以选卡放在它后面
+  $("device").value = `cuda:${pick ? pick.index : 0}`;
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("run")) { $("name").value = qs.get("run"); S.curveRun = qs.get("run"); }
+
+  await refreshRuns();
+  if (!S.curveRun) S.curveRun = S.active?.run || $("run-select").value;
+  await loadCurves();
+  await pollStatus();
+  pollLog(true);
+  setInterval(pollStatus, 2000);
+  setInterval(() => { if (S.follow && S.active) loadCurves(); }, 4000);
+  setInterval(pollLog, 2500);
+  setInterval(refreshRuns, 12000);
+  // 页面刷新时如果缓存还在构建，接着显示进度
+  try {
+    const { job } = await getJSON("/api/train/cache");
+    if (job.running) pollCacheBuild();
+  } catch (e) { /* 老服务没有这个接口，忽略 */ }
+}
+
+// ---------------------------------------------------------------- 预检
+let pfTimer = null;
+function schedulePreflight() { clearTimeout(pfTimer); pfTimer = setTimeout(runPreflight, 500); }
+function renderPreflight(r) {
+  $("preflight").innerHTML = r.items.map((i) => {
+    // 缓存这一项红了 = 数据源还没建缓存，直接把「构建缓存」按钮放在这一行里
+    const build = (i.key === "cache" && i.level === "error")
+      ? `<br><button id="mk-cache">构建缓存</button>` : "";
+    return `<div class="pf ${i.level}" data-key="${i.key}"><span class="dot"></span><span>` +
+      `<span class="lb">${i.label}</span><div class="dt">${i.detail || ""}${build}</div></span></div>`;
+  }).join("");
+  $("pf-summary").textContent = r.ok ? "全部通过" : "有阻塞项";
+  $("pf-summary").style.color = r.ok ? "var(--accent2)" : "var(--err)";
+  $("cmd").textContent = r.cmd;
+  $("start").disabled = !r.ok || !!S.active;
+  const btn = $("mk-cache");
+  if (btn) btn.onclick = () => buildCache(btn);
+}
+async function runPreflight() {
+  try {
+    renderPreflight(await postJSON("/api/train/preflight", collect()));
+  } catch (e) {
+    $("preflight").innerHTML = `<div class="pf error"><span class="dot"></span><span><span class="lb">预检失败</span><div class="dt">${e.message}</div></span></div>`;
+    $("start").disabled = true;
+  }
+}
+
+// ---------------------------------------------------------------- 构建缓存
+let cacheTimer = null;
+async function buildCache(btn) {
+  btn.disabled = true;
+  btn.textContent = "启动中…";
+  try {
+    await postJSON("/api/train/cache/build", collect());
+    pollCacheBuild();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "构建缓存";
+    alert("构建启动失败：" + e.message);
+  }
+}
+async function pollCacheBuild() {
+  clearTimeout(cacheTimer);
+  let job;
+  try { job = (await getJSON("/api/train/cache")).job; } catch (e) { cacheTimer = setTimeout(pollCacheBuild, 3000); return; }
+  const dt = document.querySelector('.pf[data-key="cache"] .dt');
+  if (job.running) {
+    if (dt) {
+      const done = job.completed ?? 0, total = job.total ?? 0;
+      dt.innerHTML = `构建中 ${done}/${total || "?"} 个 parquet 文件 → ${job.cache || ""}` +
+        `<div class="pw"><i style="width:${total ? Math.round(100 * done / total) : 12}%"></i></div>`;
+    }
+    $("pf-summary").textContent = "正在构建缓存";
+    $("pf-summary").style.color = "var(--warn)";
+    cacheTimer = setTimeout(pollCacheBuild, 1200);
+    return;
+  }
+  if (dt && job.error) dt.textContent = "构建失败：" + job.error;
+  await runPreflight();
+}
+
+
+// ---------------------------------------------------------------- 启停
+$("start").onclick = async () => {
+  $("start").disabled = true;
+  $("start").textContent = "启动中…";
+  try {
+    const p = collect();
+    const r = await postJSON("/api/train/start", p);
+    S.curveRun = r.run; S.logRun = null; S.logOffset = 0; $("log").textContent = "";
+    await refreshRuns();
+    await pollStatus();
+    setTimeout(() => pollLog(true), 800);
+  } catch (e) {
+    alert("启动失败：" + e.message);
+  } finally {
+    $("start").textContent = "开始训练";
+    schedulePreflight();
+  }
+};
+$("stop").onclick = async () => {
+  if (!S.active) { alert("当前没有正在跑的训练"); return; }
+  if (!confirm(`停止 ${S.active.run}（pid ${S.active.pid}）？\n会先发 SIGTERM，12 秒不退再 SIGKILL。`)) return;
+  try {
+    const r = await postJSON("/api/train/stop", { run: S.active.run });
+    alert(r.stopped ? `已停止 ${r.run}（${r.signals?.join("/")}）` : (r.detail || "停止失败"));
+  } catch (e) { alert("停止失败：" + e.message); }
+  await pollStatus();
+};
+
+// ---------------------------------------------------------------- 状态
+async function pollStatus() {
+  try {
+    const r = await getJSON("/api/train/status");
+    S.active = r.active;
+    S.system = r.system;
+    const p = r.active?.progress || {};
+    const free = r.system.gpus.filter((g) => g.used_mb < 2000).length;
+    $("badges").innerHTML = [
+      ["状态", r.active ? "训练中" : "空闲"],
+      ["GPU 空闲", `${free}/${r.system.gpus.length}`],
+      ["磁盘", `${r.system.disk.free_gb} GB`],
+    ].map(([k, v], i) => `<span class="badge ${i === 0 && r.active ? "live" : ""}">${k}<b>${v}</b></span>`).join("");
+
+    $("st-state").textContent = r.active ? r.active.run : "空闲";
+    $("st-state").style.color = r.active ? "var(--accent2)" : "var(--fg2)";
+    $("st-phase").textContent = p.phase ? (p.phase === "distill" ? "蒸馏" : "流匹配") : "—";
+    $("st-step").innerHTML = p.step != null ? `${p.step}<small>/ ${p.phase_total || "?"}</small>` : "—";
+    $("st-loss").textContent = fmt(p.loss, 4);
+    $("st-eta").innerHTML = p.eta_minutes != null ? `${fmt(p.eta_minutes, 0)}<small>min</small>` : "—";
+    $("st-vram").innerHTML = p.peak_vram_mb ? `${fmt(p.peak_vram_mb / 1024, 1)}<small>GB</small>` : "—";
+    $("bar").style.width = (p.overall_pct || 0) + "%";
+    $("start").disabled = !!r.active || $("pf-summary").textContent === "有阻塞项";
+
+    if (r.active) {
+      if (S.follow) { S.curveRun = r.active.run; syncRunSelect(); }
+    }
+  } catch (e) { /* 静默 */ }
+}
+
+// ---------------------------------------------------------------- 运行列表
+async function refreshRuns() {
+  try {
+    const { runs, active } = await getJSON("/api/train/runs");
+    S.active = active;
+    const sel = $("run-select");
+    const keep = S.curveRun || sel.value;
+    sel.innerHTML = runs.map((r) =>
+      `<option value="${r.name}">${r.name}${r.running ? "  ● 训练中" : ""} · ${Object.entries(r.steps || {}).map(([k, v]) => k.split("/")[0] + " " + v).join(" ") || "无记录"}</option>`).join("");
+    if (keep && runs.some((r) => r.name === keep)) sel.value = keep;
+    else if (runs.length) { S.curveRun = runs[0].name; sel.value = S.curveRun; }
+  } catch (e) { /* 静默 */ }
+}
+function syncRunSelect() { const sel = $("run-select"); if (S.curveRun && sel.value !== S.curveRun) { sel.value = S.curveRun; loadCurves().then(refreshRuns); } }
+$("run-select").onchange = (e) => { S.curveRun = e.target.value; S.follow = false; $("follow").classList.remove("on"); S.logRun = null; loadCurves(); pollLog(true); };
+$("refresh").onclick = () => { refreshRuns(); loadCurves(); pollLog(true); };
+$("follow").onclick = () => { S.follow = !S.follow; $("follow").classList.toggle("on", S.follow); if (S.follow && S.active) { S.curveRun = S.active.run; syncRunSelect(); } };
+
+// ---------------------------------------------------------------- 曲线
+async function loadCurves() {
+  if (!S.curveRun) return;
+  try {
+    const c = await getJSON(`/api/train/curves?run=${encodeURIComponent(S.curveRun)}`);
+    const lossSeries = [
+      { name: "train/loss", color: PALETTE[0], points: c.train_loss || [] },
+      { name: "val/loss", color: PALETTE[1], points: c.val_loss || [] },
+    ].filter((s) => s.points.length);
+    drawChart("c-loss", lossSeries, { yLabel: "loss", logY: true });
+    drawChart("c-distill", [{ name: "distill/loss", color: PALETTE[2], points: c.distill_loss || [] }], { yLabel: "loss", logY: true });
+    drawChart("c-perf", [
+      { name: "steps/s", color: PALETTE[0], points: c.steps_per_s || [] },
+      { name: "peak VRAM (GiB)", color: PALETTE[3], points: (c.peak_vram || []).map(([s, v]) => [s, v / 1024]) },
+    ].filter((s) => s.points.length), { yLabel: "" });
+    renderLegend("lg1", lossSeries); renderLegend("lg2", [{ name: "distill/loss", color: PALETTE[2] }]); renderLegend("lg3", [
+      { name: "steps/s", color: PALETTE[0] }, { name: "peak VRAM GiB", color: PALETTE[3] }]);
+    const succ = Object.entries(c.success || {}).map(([k, v]) => `${k}=${fmt(v[v.length - 1]?.[1], 3)}`).join(" ");
+    $("curve-note").textContent = `${S.curveRun} · train ${c.train_loss?.length || 0} 点 · val ${c.val_loss?.length || 0} 点 ${succ ? "· " + succ : ""}`;
+  } catch (e) { $("curve-note").textContent = "曲线读取失败：" + e.message; }
+}
+function renderLegend(id, series) {
+  $(id).innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join("");
+}
+
+function drawChart(id, series, opt = {}) {
+  const c = $(id);
+  if (!c) return;
+  const w = c.clientWidth || 600;
+  const h = Number(c.dataset.plotH || (c.dataset.plotH = c.getAttribute("height"))) || 180;
+  const dpr = devicePixelRatio || 1;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  c.style.height = h + "px";
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const padL = 46, padR = 10, padT = 10, padB = 20;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  g.font = "10px ui-monospace,monospace";
+  if (!series.length) {
+    g.fillStyle = "#4a5260";
+    g.fillText("暂无数据", padL + 6, padT + ih / 2);
+    return;
+  }
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const s of series) for (const [x, y] of s.points) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (!isFinite(x0)) { x0 = 0; x1 = 1; }
+  if (x1 === x0) x1 = x0 + 1;
+  if (opt.logY) {
+    y0 = Math.max(y0, 1e-4); y1 = Math.max(y1, y0 * 1.2);
+    const ly0 = Math.log10(y0), ly1 = Math.log10(y1);
+    var Y = (v) => padT + ih - (Math.log10(Math.max(v, 1e-4)) - ly0) / (ly1 - ly0) * ih;
+    var ticks = []; const step = (ly1 - ly0) / 4;
+    for (let k = 0; k <= 4; k++) ticks.push(Math.pow(10, ly0 + step * k));
+  } else {
+    if (y1 === y0) { y1 = y0 + 1; }
+    y1 = y1 + (y1 - y0) * 0.08;
+    var Y = (v) => padT + ih - (v - y0) / (y1 - y0) * ih;
+    var ticks = []; for (let k = 0; k <= 4; k++) ticks.push(y0 + (y1 - y0) * k / 4);
+  }
+  const X = (v) => padL + (v - x0) / (x1 - x0) * iw;
+
+  // 网格 + y 轴刻度
+  g.strokeStyle = "#1c212b"; g.lineWidth = 1;
+  g.fillStyle = "#5d6674";
+  for (const t of ticks) {
+    const y = Y(t);
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + iw, y); g.stroke();
+    g.fillText(opt.logY ? t.toExponential(0) : fmt(t, 3), 4, y + 3);
+  }
+  // x 轴刻度
+  const xt = [x0, x0 + (x1 - x0) * 0.25, x0 + (x1 - x0) * 0.5, x0 + (x1 - x0) * 0.75, x1];
+  for (const t of xt) {
+    const x = X(t);
+    g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ih); g.strokeStyle = "#171b23"; g.stroke();
+    g.fillStyle = "#5d6674";
+    const label = String(Math.round(t));
+    g.fillText(label, Math.min(x, padL + iw - g.measureText(label).width), h - 6);
+  }
+
+  // 曲线
+  for (const s of series) {
+    g.strokeStyle = s.color; g.lineWidth = 1.4; g.beginPath();
+    s.points.forEach(([x, y], i) => { const px = X(x), py = Y(y); i ? g.lineTo(px, py) : g.moveTo(px, py); });
+    g.stroke();
+    if (s.points.length === 1) {
+      const [x, y] = s.points[0];
+      g.fillStyle = s.color; g.beginPath(); g.arc(X(x), Y(y), 2.4, 0, 7); g.fill();
+    }
+  }
+  // 最新点标注
+  const last = series[0].points[series[0].points.length - 1];
+  if (last) {
+    g.fillStyle = series[0].color;
+    g.beginPath(); g.arc(X(last[0]), Y(last[1]), 2.6, 0, 7); g.fill();
+    g.fillStyle = "#cfd6e2";
+    g.fillText(fmt(last[1], 4), Math.min(X(last[0]) + 6, padL + iw - 40), Math.max(Y(last[1]) - 5, padT + 9));
+  }
+}
+
+// ---------------------------------------------------------------- 日志
+async function pollLog(reset) {
+  const run = S.follow && S.active ? S.active.run : S.curveRun;
+  if (!run) return;
+  if (reset || S.logRun !== run) { S.logRun = run; S.logOffset = 0; $("log").textContent = ""; }
+  try {
+    const r = await getJSON(`/api/train/log?run=${encodeURIComponent(run)}&offset=${S.logOffset}`);
+    if (r.text) {
+      const el = $("log");
+      el.textContent += r.text;
+      S.logOffset = r.next;
+      const lines = el.textContent.split("\n");
+      if (lines.length > 1200) el.textContent = lines.slice(-1200).join("\n");
+      el.scrollTop = el.scrollHeight;
+    }
+    $("log-hint").textContent = `${run} · ${(S.logOffset / 1024).toFixed(1)} KB`;
+  } catch (e) { $("log-hint").textContent = "日志读取失败：" + e.message; }
+}
+
+// ---------------------------------------------------------------- 事件
+for (const f of FIELDS.concat(["ema_on", "init_on", "init_vision"])) {
+  const el = $(f);
+  if (!el) continue;
+  el.addEventListener("change", () => { updateEmaState(); syncInit(); schedulePreflight(); });
+  if (el.tagName === "INPUT" && el.type === "text") el.addEventListener("input", schedulePreflight);
+}
+syncInit();
+window.addEventListener("resize", () => { if (S.curveRun) loadCurves(); });
+
+boot().catch((e) => {
+  $("badges").innerHTML = `<span class="badge warn">初始化失败：${e.message}</span>`;
+});
+</script>
+</body>
+</html>

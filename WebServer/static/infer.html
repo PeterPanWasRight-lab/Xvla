@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · 推理控制台</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow:hidden}
+  .app{display:grid;grid-template-columns:392px minmax(0,1fr);grid-template-rows:46px minmax(0,1fr);height:100%}
+  header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  header h1{font-size:13px;font-weight:600;margin:0;letter-spacing:.3px}
+  header h1 span{color:var(--accent2)}
+  a.back{color:var(--fg3);text-decoration:none;font-family:var(--mono);font-size:11px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg3)}
+  a.back:hover{color:var(--fg)}
+  .badges{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap}
+  .badge{display:inline-flex;gap:5px;align-items:center;font-family:var(--mono);font-size:10.5px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:2px 7px}
+  .badge b{color:var(--fg);font-weight:600}
+  .badge.live{border-color:#1f6b52;color:var(--accent2)}
+
+  aside{background:var(--bg2);border-right:1px solid var(--line);overflow:auto;padding:12px 14px 90px;min-height:0;position:relative}
+  main{overflow:auto;padding:14px 16px 40px;min-height:0}
+
+  .sect{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+  .sect:first-child{margin-top:4px}
+  .sect .hint{margin-left:auto;text-transform:none;letter-spacing:0;font-size:11px;color:var(--fg3)}
+  .field{display:grid;grid-template-columns:1fr 128px;gap:8px;align-items:center;margin-bottom:7px}
+  .field label{font-size:12px;color:var(--fg2)}
+  .field label small{display:block;color:var(--fg3);font-size:10.5px;line-height:1.3}
+  input,select{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;outline:none;padding:5px 8px;width:100%}
+  input:focus,select:focus{border-color:var(--accent)}
+  input[type=checkbox]{width:auto;accent-color:var(--accent2)}
+  .field.check{grid-template-columns:1fr auto}
+  button{font:inherit;cursor:pointer;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:6px 11px}
+  button:hover{background:#252a35;border-color:#3a4150}
+  button.primary{background:var(--accent2);border-color:var(--accent2);color:#06251c;font-weight:600}
+  button.primary:disabled{opacity:.45;cursor:not-allowed}
+  button.danger{background:#3a1c1c;border-color:#6b2b2b;color:#ffb3b3}
+  button.danger:hover{background:#4a2222}
+  .sticky-actions{position:sticky;bottom:0;background:linear-gradient(to top,var(--bg2) 62%,transparent);padding:10px 0 0;display:flex;gap:8px;margin-top:12px}
+  .sticky-actions button{flex:1}
+
+  .infobox{background:#14171f;border:1px dashed #2d3442;border-radius:8px;padding:9px 11px;font-family:var(--mono);font-size:10.8px;color:var(--fg3);line-height:1.75}
+  .infobox b{color:var(--fg2);font-weight:600}
+
+  .status{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+  .status .cell{background:var(--bg2);padding:9px 11px}
+  .status .k{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+  .status .v{font-family:var(--mono);font-size:15px;margin-top:2px;color:var(--fg)}
+  .status .v small{font-size:10.5px;color:var(--fg3);margin-left:3px}
+  .progress{height:4px;background:#232833;border-radius:2px;overflow:hidden;margin-top:10px}
+  .progress i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));width:0%}
+
+  .chartbox{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px 8px;margin-bottom:12px}
+  .chartbox .head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .chartbox .head strong{font-size:12px;font-weight:600}
+  .chartbox .head .sp{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--fg3)}
+  .plotimg{width:100%;display:block;border-radius:6px}
+  .wgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .wgrid figure{margin:0;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px 8px}
+  .wgrid figcaption{font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin-bottom:6px}
+  .wgrid figcaption b{color:var(--fg2)}
+  @media (max-width:1100px){.wgrid{grid-template-columns:1fr}}
+
+  table.sum{border-collapse:collapse;width:100%;font-size:11.5px}
+  table.sum th,table.sum td{text-align:left;padding:5px 9px;border-bottom:1px solid #20242e}
+  table.sum th{color:var(--fg3);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+  table.sum td.num{font-family:var(--mono)}
+
+  pre.log{font-family:var(--mono);font-size:10.8px;line-height:1.65;color:#b9c2d0;background:#0b0d12;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0;height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  .empty{color:var(--fg3);font-size:12px;padding:14px 2px}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#2a3040;border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="back" href="/">← 主页</a>
+    <h1>Xvla<span> · </span>推理控制台</h1>
+    <span style="color:var(--fg3);font-size:11.5px;font-family:var(--mono)">infer_worker.py · 开环动作块评估</span>
+    <div class="badges" id="badges"><span class="badge">加载中…</span></div>
+  </header>
+
+  <aside>
+    <div class="sect">Checkpoint <span class="hint" id="ck-hint">—</span></div>
+    <div class="field" style="grid-template-columns:1fr">
+      <select id="ckpt"></select>
+    </div>
+    <div class="infobox" id="ck-info">—</div>
+
+    <div class="sect">评估数据</div>
+    <div class="field" style="grid-template-columns:1fr">
+      <select id="cache"></select>
+    </div>
+
+    <div class="sect">推理参数</div>
+    <div class="field">
+      <label>设备 <small id="device-hint">默认选显存最空的卡</small></label>
+      <select id="device">
+        <option>cuda:0</option><option>cuda:1</option><option>cuda:2</option><option>cuda:3</option>
+        <option value="cpu">cpu（很慢，仅调试）</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>episode 数 <small>优先用训练时留出的验证集</small></label>
+      <input id="episodes" type="number" min="1" max="64" step="1" value="6">
+    </div>
+    <div class="field">
+      <label>每集窗口数 <small>一集里均匀取几个起点</small></label>
+      <input id="per_episode" type="number" min="1" max="32" step="1" value="8">
+    </div>
+    <div class="field">
+      <label>流匹配步数 <small>sample 的迭代步数，10 是训练默认</small></label>
+      <input id="flow_steps" type="number" min="1" max="50" step="1" value="10">
+    </div>
+    <div class="field">
+      <label>batch size <small>一次并行评估的窗口数</small></label>
+      <input id="batch" type="number" min="1" max="256" step="1" value="32">
+    </div>
+    <div class="field check">
+      <label>使用 EMA 权重 <small>训练保存的指数滑动平均，通常更稳</small></label>
+      <input id="ema" type="checkbox" checked>
+    </div>
+
+    <div class="sticky-actions">
+      <button class="primary" id="start" disabled>开始推理</button>
+      <button class="danger" id="stop" disabled>停止</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="status">
+      <div class="cell"><div class="k">状态</div><div class="v" id="st-state">空闲</div></div>
+      <div class="cell"><div class="k">进度</div><div class="v" id="st-prog">—</div></div>
+      <div class="cell"><div class="k">窗口 L2</div><div class="v" id="st-l2">—</div></div>
+      <div class="cell"><div class="k">平均 L2</div><div class="v" id="st-mean">—</div></div>
+      <div class="cell"><div class="k">耗时</div><div class="v" id="st-time">—</div></div>
+      <div class="cell"><div class="k">checkpoint</div><div class="v" id="st-ckpt" style="font-size:11.5px">—</div></div>
+    </div>
+    <div class="progress"><i id="bar"></i></div>
+
+    <div class="sect" style="margin-top:18px">历史结果 <span class="hint">历次推理保存在 runs/infer_results/</span></div>
+    <div class="field" style="margin-bottom:12px">
+      <select id="history"></select>
+    </div>
+
+    <div class="sect">误差随预测步数 <span class="hint" id="ov-note">—</span></div>
+    <div class="chartbox"><img class="plotimg" id="ov-img" alt="" style="display:none"><div class="empty" id="ov-empty">还没有结果 —— 选一个 checkpoint 点「开始推理」。</div></div>
+
+    <div class="sect">逐集汇总</div>
+    <div class="chartbox" id="sum-box"><div class="empty">—</div></div>
+
+    <div class="sect">最差窗口 <span class="hint">预测 vs 真值（按窗口平均 L2 排序，取前 6）</span></div>
+    <div class="wgrid" id="wgrid"><div class="empty">—</div></div>
+
+    <div class="sect" style="margin-top:18px">推理日志 <span class="hint" id="log-hint">runs/.infer.log</span></div>
+    <pre class="log" id="log">（还没有日志）</pre>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, n = 4) => (v === null || v === undefined || Number.isNaN(v)) ? "—" :
+  (typeof v === "number" && Math.abs(v) >= 1000 ? v.toExponential(2) : Number(v).toFixed(n));
+let S = {
+  ckpts: [], caches: [], running: false, starting: false, stopping: false,
+  logSize: 0, logText: "", outDir: null, status: null,
+  history: [], historyDir: null, resultKey: null, polling: false,
+};
+
+async function getJSON(url) { const r = await fetch(url); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; }
+async function postJSON(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+
+function updateActions() {
+  const locked = S.running || S.starting;
+  const cacheReady = S.caches.some(c => c.path === $("cache").value && c.complete);
+  $("start").disabled = locked || S.stopping || !$("ckpt").value || !cacheReady;
+  $("stop").disabled = !S.running || S.stopping;
+  // 运行中的表单只描述当前任务；禁改可避免误以为修改会实时生效。
+  document.querySelectorAll("aside input, aside select").forEach(el => { el.disabled = locked; });
+}
+
+function badges(running, ckpts) {
+  const text = S.stopping ? "停止中" : S.starting ? "启动中" : running ? "推理中" : "空闲";
+  $("badges").innerHTML =
+    `<span class="badge">checkpoint <b>${ckpts.length}</b></span>` +
+    `<span class="badge ${running ? "live" : ""}">${text}</span>`;
+}
+
+async function refreshMeta() {
+  const d = await getJSON("/api/infer/checkpoints");
+  S.ckpts = d.checkpoints || [];
+  S.caches = d.caches || [];
+
+  const ckSig = JSON.stringify(S.ckpts);
+  if ($("ckpt").dataset.sig !== ckSig) {
+    const keep = $("ckpt").value;
+    $("ckpt").innerHTML = S.ckpts.map(c =>
+      `<option value="${c.file}">${c.run} / ${c.name}${c.step ? ` · step ${c.step}` : ""}${c.val_loss != null ? ` · val ${fmt(c.val_loss, 3)}` : ""} · ${c.mb}MB</option>`).join("")
+      || `<option value="">（runs/ 下还没有 checkpoint）</option>`;
+    if (keep && S.ckpts.some(c => c.file === keep)) $("ckpt").value = keep;
+    $("ckpt").dataset.sig = ckSig;
+  }
+
+  const cacheSig = JSON.stringify(S.caches);
+  if ($("cache").dataset.sig !== cacheSig) {
+    const keep = $("cache").value;
+    $("cache").innerHTML = S.caches.map(c =>
+      `<option value="${c.path}" ${c.complete ? "" : "disabled"}>${c.path.replace(/^runs\//, "")} · ${c.image_size}px · ${c.frames}帧 · ${c.complete ? "完整" : "未完成（不可选）"}</option>`).join("")
+      || `<option value="">（没有缓存，先去训练台构建）</option>`;
+    const kept = S.caches.find(c => c.path === keep && c.complete);
+    $("cache").value = kept ? keep : (S.caches.find(c => c.complete)?.path || "");
+    $("cache").dataset.sig = cacheSig;
+  }
+  updateActions();
+  badges(d.status?.running, S.ckpts);
+  showCkInfo();
+  return d.status;
+}
+
+async function refreshDevices() {
+  const d = await getJSON("/api/system");
+  const gpus = d.gpus || [];
+  $("device").innerHTML = gpus.map(g =>
+    `<option value="cuda:${g.index}">cuda:${g.index} · ${g.name} · 已用 ${g.used_mb}/${g.total_mb} MB</option>`).join("")
+    + `<option value="cpu">cpu（很慢，仅调试）</option>`;
+  // 只在页面首次加载时自动选卡；此后不轮询重建，用户选择不会被覆盖。
+  if (gpus.length) $("device").value = `cuda:${[...gpus].sort((a, b) => a.used_mb - b.used_mb)[0].index}`;
+  else $("device").value = "cpu";
+}
+
+function showCkInfo() {
+  const c = S.ckpts.find(x => x.file === $("ckpt").value);
+  $("ck-info").innerHTML = !c ? "没有可选的 checkpoint" :
+    `<b>${c.run}/${c.name}</b><br>` +
+    `大小 ${c.mb} MB · 更新 ${new Date(c.mtime * 1000).toLocaleString()}` +
+    (c.step ? `<br>训练到 step ${c.step}` : "") +
+    (c.val_loss !== null && c.val_loss !== undefined ? ` · val_loss ${fmt(c.val_loss, 4)}` : "");
+}
+
+function clearResults(message) {
+  S.resultKey = null;
+  $("ov-img").removeAttribute("src");
+  $("ov-img").style.display = "none";
+  $("ov-empty").style.display = "";
+  $("ov-empty").textContent = message || "还没有结果 —— 选一个 checkpoint 点「开始推理」。";
+  $("ov-note").textContent = "—";
+  $("sum-box").innerHTML = `<div class="empty">—</div>`;
+  $("wgrid").innerHTML = `<div class="empty">—</div>`;
+}
+
+function paintStatus(st) {
+  S.status = st || { running: false };
+  const running = !!st?.running;
+  S.running = running;
+  updateActions();
+  $("st-state").title = st?.error || "";
+  if (running) {
+    $("st-state").textContent = "推理中";
+    $("st-state").style.color = "var(--accent2)";
+    $("st-prog").textContent = `${st.done ?? 0}/${st.total ?? 0}`;
+    $("st-l2").textContent = fmt(st.window_mean_l2, 4);
+    $("st-mean").textContent = "—";
+    $("st-time").textContent = st.elapsed_s != null ? `${Math.round(st.elapsed_s)}s` : "—";
+    $("st-ckpt").textContent = (st.ckpt || "").split("/").slice(-2).join("/") || "—";
+    $("bar").style.width = (st.pct || 0) + "%";
+  } else if (st?.summary) {
+    const s = st.summary;
+    $("st-state").textContent = "完成";
+    $("st-state").style.color = "";
+    $("st-prog").textContent = `${s.windows}/${s.windows}`;
+    $("st-l2").textContent = fmt(s.worst_window_l2, 4);
+    $("st-mean").textContent = fmt(s.mean_l2, 4);
+    $("st-time").textContent = `${s.seconds}s`;
+    $("st-ckpt").textContent = (s.ckpt || "").split("/").slice(-2).join("/");
+    $("bar").style.width = "100%";
+    if (!S.historyDir) showResults(s, st.out);
+  } else {
+    $("st-state").textContent = st?.error ? "失败" : "空闲";
+    $("st-state").style.color = st?.error ? "var(--err)" : "";
+    $("st-prog").textContent = "—";
+    $("st-l2").textContent = "—";
+    $("st-mean").textContent = "—";
+    $("st-time").textContent = "—";
+    $("st-ckpt").textContent = (st?.ckpt || "").split("/").slice(-2).join("/") || "—";
+    $("bar").style.width = "0%";
+    if (!S.historyDir && !S.starting) {
+      clearResults(st?.error ? `推理失败：${st.error}` : "还没有结果 —— 选一个 checkpoint 点「开始推理」。");
+    }
+  }
+}
+
+function showResults(s, dir) {
+  if (!s) return;
+  dir = dir || S.outDir;
+  if (!dir) return;
+  const resultKey = `${dir}|${s.created || ""}`;
+  if (S.resultKey === resultKey) return;
+  S.resultKey = resultKey;
+  S.outDir = dir;
+  const base = "/api/infer/file?path=";
+  const stamp = Date.now();
+  $("ov-img").onerror = () => {
+    $("ov-img").style.display = "none";
+    $("ov-empty").style.display = "";
+    $("ov-empty").textContent = "结果图加载失败，请查看推理日志。";
+  };
+  $("ov-img").src = base + encodeURIComponent(dir + "/overview.png") + "&t=" + stamp;
+  $("ov-img").style.display = "block";
+  $("ov-empty").style.display = "none";
+  const prefix = S.historyDir === dir ? "历史结果 · " : "";
+  $("ov-note").textContent = `${prefix}${s.windows} 窗口 · ${s.episodes} 集 · horizon ${s.horizon} · 流匹配 ${s.flow_steps} 步 · ${s.ema}`;
+  const rows = Object.entries(s.per_episode || {}).map(([ep, r]) =>
+    `<tr><td><b>${ep}</b></td><td>${r.task}</td><td class="num">${r.windows}</td><td class="num">${fmt(r.mean_l2, 4)}</td></tr>`).join("");
+  $("sum-box").innerHTML = `<table class="sum"><tr><th>episode</th><th>任务</th><th>窗口</th><th>平均 L2</th></tr>${rows}</table>`;
+  const names = (s.plots || []).filter(p => p.startsWith("w")).map(p => {
+    const match = p.match(/w(\d+)/);
+    const w = match ? match[1] : "";
+    const info = (s.window_plots || {})[w] || {};
+    return `<figure><figcaption><b>w${w}</b> · ep${info.episode} @帧${info.frame} · L2 ${fmt(info.l2, 4)} · ${info.task || ""}</figcaption>` +
+      `<img class="plotimg" src="${base + encodeURIComponent(dir + "/" + p)}&t=${stamp}"></figure>`;
+  }).join("");
+  $("wgrid").innerHTML = names || `<div class="empty">没有单窗口图</div>`;
+}
+
+async function pollInferLog() {
+  const r = await fetch("/api/infer/log");
+  if (!r.ok) return;
+  const d = await r.json();
+  if (d.size !== S.logSize || d.text !== S.logText) {
+    S.logSize = d.size;
+    S.logText = d.text;
+    const el = $("log");
+    el.textContent = d.text || "（还没有日志）";
+    el.scrollTop = el.scrollHeight;
+  }
+}
+
+function validateInputs() {
+  if (!$("ckpt").value) { alert("请先选择 checkpoint"); return false; }
+  if (!S.caches.some(c => c.path === $("cache").value && c.complete)) {
+    alert("请选择一份完整的训练缓存"); return false;
+  }
+  for (const id of ["episodes", "per_episode", "flow_steps", "batch"]) {
+    const input = $(id);
+    if (!Number.isInteger(input.valueAsNumber) || !input.checkValidity()) {
+      input.reportValidity();
+      return false;
+    }
+  }
+  return true;
+}
+
+$("ckpt").onchange = () => { showCkInfo(); updateActions(); };
+$("cache").onchange = updateActions;
+$("start").onclick = async () => {
+  if (S.running || S.starting || !validateInputs()) return;
+  S.starting = true;
+  S.historyDir = null;
+  $("history").value = "";
+  S.outDir = null;
+  S.logSize = 0;
+  S.logText = "";
+  updateActions();
+  badges(false, S.ckpts);
+  $("st-state").textContent = "启动中";
+  $("st-state").style.color = "";
+  $("st-prog").textContent = "—";
+  $("st-l2").textContent = "—";
+  $("st-mean").textContent = "—";
+  $("st-time").textContent = "—";
+  $("bar").style.width = "0%";
+  clearResults("正在启动推理任务…");
+
+  let result;
+  try {
+    result = await postJSON("/api/infer/start", {
+      ckpt: $("ckpt").value, cache: $("cache").value, device: $("device").value,
+      episodes: +$("episodes").value, per_episode: +$("per_episode").value,
+      flow_steps: +$("flow_steps").value, batch: +$("batch").value, ema: $("ema").checked,
+    });
+  } catch (e) {
+    alert("启动失败：" + e.message);
+    S.starting = false;
+    updateActions();
+    try { await refreshStatus(); } catch (_) {}
+    return;
+  }
+
+  // 启动已成功；后续状态/日志刷新失败不能再误报为启动失败。
+  S.starting = false;
+  S.running = true;
+  S.outDir = result.out;
+  updateActions();
+  try { await refreshStatus(); await pollInferLog(); }
+  catch (e) { badges(true, S.ckpts); }
+};
+$("stop").onclick = async () => {
+  if (!S.running || S.stopping) return;
+  S.stopping = true;
+  updateActions();
+  badges(true, S.ckpts);
+  let result;
+  try { result = await postJSON("/api/infer/stop"); }
+  catch (e) { alert("停止失败：" + e.message); }
+  S.stopping = false;
+  updateActions();
+  if (result && !result.stopped && result.detail) alert(result.detail);
+  try { await refreshStatus(); await pollInferLog(); } catch (_) {}
+};
+
+async function refreshStatus() {
+  const d = await getJSON("/api/infer/status");
+  if (d.status?.out) S.outDir = d.status.out;
+  paintStatus(d.status);
+  badges(d.status?.running, S.ckpts);
+  return d.status;
+}
+
+async function loadHistory() {
+  const d = await getJSON("/api/infer/results").catch(() => ({ results: [] }));
+  S.history = d.results || [];
+  const sel = $("history");
+  const sig = JSON.stringify(S.history.map(r => [r.dir, r.summary.mean_l2]));
+  if (sel.dataset.sig === sig) return;
+  const keep = S.historyDir || sel.value;
+  sel.innerHTML = `<option value="">— 当前 / 最新结果；历史共 ${S.history.length} 条 —</option>` +
+    S.history.map(r => `<option value="${r.dir}">${r.dir.replace("runs/infer_results/", "")} · L2 ${fmt(r.summary.mean_l2, 4)}</option>`).join("");
+  const exists = S.history.some(r => r.dir === keep);
+  sel.value = exists ? keep : "";
+  sel.dataset.sig = sig;
+  if (S.historyDir && !exists) {
+    S.historyDir = null;
+    S.resultKey = null;
+    if (S.status?.summary) showResults(S.status.summary, S.status.out);
+    else clearResults();
+  }
+}
+$("history").onchange = (e) => {
+  const val = e.target.value;
+  S.historyDir = val || null;
+  S.resultKey = null;
+  if (val) {
+    const row = S.history.find(r => r.dir === val);
+    if (row) showResults(row.summary, val);
+  } else if (S.status?.summary) {
+    showResults(S.status.summary, S.status.out);
+  } else {
+    clearResults(S.status?.error ? `推理失败：${S.status.error}` : undefined);
+  }
+};
+
+(async () => {
+  updateActions();
+  try {
+    const st = await refreshMeta();
+    try { await refreshDevices(); }
+    catch (e) { $("device-hint").textContent = "GPU 信息不可用，请手动选择设备"; }
+    paintStatus(st);
+    await pollInferLog();
+    await loadHistory();
+    setInterval(async () => {
+      try { await refreshMeta(); await loadHistory(); } catch (e) {}
+    }, 6000);
+    setInterval(async () => {
+      if (S.polling) return;
+      S.polling = true;
+      try { await refreshStatus(); await pollInferLog(); }
+      catch (e) {}
+      finally { S.polling = false; }
+    }, 1500);
+  } catch (e) {
+    $("badges").innerHTML = `<span class="badge">加载失败：${e.message}</span>`;
+  }
+})();
+</script>
+</body>
+</html>
