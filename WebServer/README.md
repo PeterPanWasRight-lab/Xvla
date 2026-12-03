@@ -27,6 +27,8 @@ cd /home/gm/data/Xvla
 | `--host` | 0.0.0.0 | 监听地址 |
 | `--list` | — | 只打印识别到的数据集后退出 |
 
+任务页的代理地址用 `XVLA_MISSIONS` 改（默认 `http://127.0.0.1:18013`）。线上有两个实例：8931 是 11-24 起没重启的旧进程（没有 `/api/mission/*`），8934 是 12-01 新起的、带任务代理；`/missions.html` 从 8931 打开会自动跳到 8934。
+
 ---
 
 ## 一、数据集浏览器 `/datasets`
@@ -304,6 +306,83 @@ cd ~/hs_bridge/WebServer && nohup ~/anaconda3/envs/lerobot06/bin/python collecto
 ssh -N -R 18011:127.0.0.1:8011 -o ServerAliveInterval=20 -o ExitOnForwardFailure=yes gm@172.16.107.56
 ```
 
+## 六、任务控制 `/missions.html`（2026-12-01 加）
+
+三个 mission 的配置和控制。Mission 1 / 3 还没有代码，只有说明；Mission 2 是 `mission2/`（端子/电容分拣 + TAM/ZLPFC 双臂交接）。
+
+```
+浏览器 → ps:8934（server.py 第二个实例）→ 127.0.0.1:18013 → 隧道 → gm-OMEN mission_bridge.py:8013（仅回环）
+                                                                        ├─ 启动 / 停止 mission2 子进程（run_mission2.py --config <方案文件>）
+                                                                        ├─ 读写 ~/hs_bridge/mission2/waypoints.json（默认方案）和 sets/<名字>.json（其它方案）
+                                                                        ├─ 调视觉工程的 set_component_grasp_z（抓取 Z 高度）
+                                                                        └─ 只读当前关节角（record_waypoint.read_waypoint）
+```
+
+8931、8932、robot_bridge、collector、teleop 都不受影响。后端自己**不**给控制器发运动指令：运动只由 mission2 子进程写，启动前复用 mission2 的同一套预检（8010 只读且无锁无 Teach、没有同事的 RL 进程、视觉入口齐全、点位完整且已标定）。
+
+后端启动（gm-OMEN）：
+
+```bash
+cd ~/hs_bridge/WebServer && nohup setsid ~/anaconda3/envs/lerobot06/bin/python mission_bridge.py --port 8013 >> ../Log/mission_bridge.log 2>&1 < /dev/null &
+```
+
+`--root` 默认是 `~/hs_bridge`（里面要有 `mission2/` 和 `HSrealRobot/`）；`--no-motion` 让 `/api/start` 返回 403，只留配置和演练。隧道用 `WebServer/tunnel_keepalive.sh 18013 8013`（断了自动重连）。
+
+| 接口（ps 上加前缀 `/api/mission`） | 方法 | 说明 |
+|---|---|---|
+| `/api/health` | GET | 后端 pid、是否允许启动、mission2 是否在跑 |
+| `/api/missions` | GET | 三个 mission 的清单（mission1/3 `not_implemented`，mission2 `ready`） |
+| `/api/status` | GET | 运行状态、当前阶段、进度、已用时间、退出码、结果（completed/stopped/failed）、阶段清单 `stages`、按配置算出的全部阶段名 `expected`、当前方案 `set` |
+| `/api/preflight?set=` | GET | 逐项预检结果 + 将要执行的命令（命令里带 `--config <方案文件>`） |
+| `/api/start` | POST | `{mission:"mission2", confirm:true, countdown_s:5, set?}`；子进程 `start_new_session` 脱离，立即返回 pid；mission1/3 → 400，预检不过 → 409，方案不存在 → 400 |
+| `/api/dry-run` | POST | `{set?}`：同步跑 `--dry-run`，返回输出和退出码；不需要标定 |
+| `/api/stop` | POST | `{confirm:true}`：SIGINT → 等 20 s → SIGTERM → 10 s → SIGKILL，再按 `logs/.current_vision.json` 兜底结束视觉子进程组；返回实际发了哪些信号 |
+| `/api/log?offset=&limit=` | GET | 当前运行的日志尾部（`logs/web_<时间>.log`），格式同 `/api/train/log` |
+| `/api/waypoints?set=` | GET | 当前方案的规范化配置（每个点都是 `{joints, after, speed_pct}` 对象）、`calibrated`、`missing`、`expected`、`set`；`set` 不存在 → 400 |
+| `/api/waypoints` | POST | `{set?, objects?, motion?}`，保存到指定方案（默认 `default`）。`objects` 只需带改动的路径：`{objects:{tam:{left_handoff_path:[step,…]}}}`，`step` 两种写法都认：旧写法 `[J1..J7]`，或 `{"joints":[J1..J7],"after":["right_hand_close","left_gripper_open"],"speed_pct":40}`（`after` 到位后依次执行的动作，最多 3 个；`speed_pct` 可省略）。`motion` 只接受 `move_mode`（`moveToPoint`/`nfs_j`）和 `speed_pct`（10–100）；`hands` 只接受 `ignore_right_hand`（true/false，默认关：右手动作不执行、不查右手、松左爪不要求右手确认，**物体会掉落**，调试用）。原子写入，旧版留在 `mission2/backups/waypoints_*.json`（默认方案）或 `backups/set_<名字>_*.json`；**任何实际改动（点位、动作、速度、模式）都把该方案的 `calibrated` 置回 false**，运行中 409。保存 TAM 的路径时，如果 ZLPFC 的同名路径还是空的，就自动填入相同的点（连动作），返回里的 `auto_filled` 列出填了哪些；ZLPFC 已有点的路径不会被自动覆盖 |
+| `/api/waypoints/sets` | GET | `{items:[{name, file, exists, calibrated, complete, error_count}], default:"default"}` |
+| `/api/waypoints/sets` | POST | `{action:"create", name, source?}`：把 `source`（后端默认 `default`；页面传的是当前方案）整份复制成新方案，`calibrated` 置 false；名字不合法、叫 `default`、已存在 → 400。`{action:"delete", name, confirm:true}`：文件移到 `backups/sets_removed_<时间>/`；`default` 不能删、缺 confirm → 400。两种操作在 mission2 运行中 → 409 |
+| `/api/waypoints/calibrate` | POST | `{set?, calibrated:true, confirm:true}`；路径不完整时拒绝；从不自动置 true |
+| `/api/pose?arm=left\|right&set=` | GET | 只读当前 7 轴角和 TCP（连一次控制器，不发指令） |
+| `/api/grasp-z` | GET/POST | 读：各元件 × 模板状态的抓取 Z 和允许范围；写：`{component, state, z, confirm:true}` 经 `mission2/grasp_z_tool.py` 调视觉工程现有的 `set_z`，越界时原样返回它的拒绝原因；写前把注册表、模板、TAM 两个配置备份到 `mission2/backups/grasp_z_*/` |
+
+抓取 Z 是**基坐标系下法兰的绝对 Z（mm）**，改的是视觉工程模板，下次抓取生效，不需要机器人在线。TAM 的值在 `configs/tam_yolo_two_state_cycle.json` / `tam_yolo_auto_cycle.json`，其余元件在模板文件 + `configs/components_grasp_registry.json`。允许范围由当前工作空间余量算出（12-01 线上是 13~197 mm，很宽），所以页面的确认框是主要的把关。
+
+停止语义：和命令行 Ctrl-C 一样——停左臂、结束视觉子进程、不下使能、不松夹爪。停止后先由现场人员判断物体和两臂状态。运行中页面把 Z 输入、点位表、保存、标定全部禁用。
+
+点位编辑器里的"覆盖"按钮是手动的 TAM → ZLPFC：编辑 TAM 时叫"把这条路径复制给 ZLPFC（覆盖）"，编辑 ZLPFC 时叫"用 TAM 的这条路径覆盖"，都是用**已保存的** TAM 路径盖 ZLPFC 的同名路径（连每个点的到位后动作），先弹确认框；编辑器有未保存的改动时按钮禁用。
+
+**点位方案**（12-01 晚加）：左栏最上面的下拉选方案。`default` 就是 `mission2/waypoints.json`；其它方案是 `mission2/sets/<名字>.json`（名字：字母、数字、下划线、短横线，最长 32），每套方案各有自己的点位、动作、轨迹设置和 `calibrated`。"另存为"把当前方案整份复制成新方案（回到未标定）；"删除"要把文件移到 `backups/sets_removed_<时间>/`，默认方案不能删。编辑、演练、一键启动都针对选中的方案，启动确认框里写方案名；页面记住上次选的方案（浏览器 localStorage）。切换方案时如果编辑器有未保存的改动，会先问。
+
+**起始位路径**（12-02 加）：`left_start_path`，任务一开始左臂先走到这里再跑端子识别（头部相机要从上方看料盘，臂停在镜头前会把它挡住）。路径下拉最前面的"左臂到起始位（让开料盘）"，TAM 和 ZLPFC 下都有（ZLPFC 那份是自动填的副本，不执行）；缺这个点和缺别的路径一样禁止启动。
+
+**到位后的动作**（12-01 晚加）：点表中某一行，表下出现"第 N 点到位后依次执行"的三个槽位，每个槽位选一种动作：`right_hand_close`（右灵巧手闭合）、`right_hand_open`、`left_gripper_close`（左夹爪闭合，**必须确认夹到东西才算成功**，空夹会超时报错停机）、`left_gripper_open`。行号旁的黄点表示这个点带动作。一条保险：左夹爪正夹着东西而右灵巧手没夹到时，`left_gripper_open` 会被拒绝并停机（保留"确认右手夹住才松左爪"的意图）。旧写法的点（纯数组）按原来的行为补默认动作：`right_receive_path` 最后一个点后 = 右手闭合、左爪打开；`right_green_path` 最后一个点后 = 右手打开；其它点没有动作。所以**线上的 `waypoints.json` 一个字没改，跑起来和原来完全一样**（12-01 dry-run 核对过：28 个阶段一一对应）。阶段名相应变成 `obj.act.<路径>[i].<k>`（原来是 `obj.right_hand_close` 这种写死的名字）。
+
+**轨迹设置**（12-01 晚加）：左栏"轨迹设置"卡里选运动方式。
+
+- `moveToPoint`：`rob.mot.moveToPoint`，**指令里没有速度参数**，页面上的速度滑条是灰的。**关节模式在这台控制器上不执行**（12-02/12-03 两次真机实测，指令返回 0 但臂不动，见 mission2/README「运动方式与速度」）；页面还留着这个选项，标注待改。笛卡尔模式有人用过，和这里的关节点位无关。
+- `nfs_j`（12-03 真机验证通过，线上 `default` 已切到它）：技能序列的 J 指令 `J {gp,[j1..j7,0,0]} VEL=n%`（手册《技能序列用户说明书5》：VEL 1–100%，"J 没有到位判断，只能轮询"）。每条臂一个技能任务（`mission2_left` / `mission2_right`），一段轨迹走完 `nfsDeinit`；到位判断靠关节轮询。实测：`VEL=20%` / `50%` 带百分号的写法控制器认，左臂 J1 转 2° 到位误差 ≤0.0002°，VEL 50% 峰值 2.37°/s（短行程；这么慢推测是示教器全局倍率很低，没核实）。右臂任务、长行程、整条轨迹还没在真机上跑过。再验证用 `mission2/verify_j_move.py`（见 mission2/README）。
+
+速度是整套方案一个值（配置格式里每个点可以单独写 `speed_pct`，界面这次没做）。`start_timeout_s` / `move_timeout_s` 这两个超时**保存接口不收**（`motion` 只接受 `move_mode` / `speed_pct`），要改只能改方案文件；线上 `default` 12-03 起是 10 s / 180 s。
+
+**未识别的物品跳过**（12-03 加）：顶层键 `skip_missing`（布尔，保存接口不收，只能改方案文件）。打开后 mission2 每段视觉前先只拍照检查，没检出的阶段在状态里是 `skipped`（带 `reason`），进度多了 `skipped` 计数；页面用虚线圈显示、徽标「跳过未识别」。详见 mission2/README。
+
+**交接顺序改了**（12-03 下午，用户定）：左臂到交接点 → 右臂到接收点 → 左夹爪打开 → 左臂撤退 → 右灵巧手闭合 → 右臂去绿区。旧写法点位的默认动作跟着变了，阶段表里动作步骤的名字也变（`obj.act.right_receive_path[i].0` 现在是左夹爪打开，`obj.act.left_retreat_path[i].0` 是右手闭合）；页面要硬刷新。
+
+**任务一开始先张开右手**（12-03 下午加）：阶段表第一步是 `start.open_right_hand`（页面显示「任务开始 · 右灵巧手张开…」），倒计时结束后先做它，左臂再去起始位。右手之前从没在交接前被张开过，15:55 那次带着收拢的姿态到了接收点，合在了左夹爪上。页面要硬刷新才能看到新的阶段清单。
+
+**按配置直接跳过某段视觉**（12-03 下午加）：顶层键 `skip_vision`（数组，可选 `terminals` / `capacitors` / `tam` / `zlpfc`，只能改方案文件）。列表里的段不检查也不跑，状态里是 `skipped`；演练输出里列出被跳过的段。真跑时视觉程序因规划类问题自己停了（没检出、数量不够、抓取几何不过），`skip_missing` 打开的话同样记成跳过。详见 mission2/README。
+
+**忽略右手（调试）**（12-01 晚加）："轨迹设置"卡里的勾选框，对应 `hands.ignore_right_hand`。右手 CAN 链路不通时用：右手的两个动作跳过（日志里记 `skipped`），每个物体开始前不查右手，松左爪不再要求右手确认夹住——**物体会在交接点掉落**。打开后徽标显示「忽略右手」，启动确认框里也有警告。
+
+**启动时自动上使能**（12-01 晚加）：mission2 启动预检会给没使能的臂上使能（照视觉程序 `Remote.open()`：有报警先 `reset()` 等 `sysState` 回 0，再 `setEn`，读回确认），不需要现场先上使能；日志记 `enable_at_start`。 12-03 起两臂都使能着也会先清报警（`sysState≠0` 就 `reset()` 等 `sysState` 回 0），否则第一步运动会被"控制器有报警"拒绝。
+
+**3D 视图**（12-01 加）：运行卡下面的面板用 `twin/urdf_twin.js` 加载 URDF 孪生（和 robot.html 同一套资源，34 个网格约 28 MB，第一次开要几秒，之后走浏览器缓存）。它只 `GET /api/robot/state`（空闲 2 Hz，mission 运行中 5 Hz），不发任何指令。三种状态：**实时**（跟随关节角，默认）；**预览**（编辑器里点了某一行，对应那条臂摆到该点的关节角，点"跟随实时"回来）；**演练动画**（点"演练"后按 TAM → ZLPFC 的顺序把各条路径放一遍，每段按关节匀速约 45°/s，走完停 0.8 s；带动作的点停 0.8 s + 每个动作 0.6 s，并在标签里写出动作名；放完自动回实时）。"动画速度"下拉 ×0.5 / ×1 / ×2 只影响这段演示动画，**和真机速度无关**。轨迹线：TAM 实线、ZLPFC 虚线；两套点位重合时 TAM 是实心点、ZLPFC 是半透明外圈；正在编辑的路径和真跑时当前阶段的路径用琥珀色加亮。轨迹位置是按 URDF 正运动学算的末端位置，关节空间线性插值，只是示意，不是控制器的实际插补。
+
+主页"任务控制"卡片每 8 s 读 `/api/mission/missions`；在 8931（旧进程）上显示"打开时转到 8934"。
+
+离线测试：`python WebServer/tests_offline/mission_bridge_offline.py`（假 Popen、假 Z 工具、临时目录，不连硬件）。
+
 ## HTTP 接口
 
 | 路由 | 方法 | 说明 |
@@ -325,6 +404,7 @@ ssh -N -R 18011:127.0.0.1:8011 -o ServerAliveInterval=20 -o ExitOnForwardFailure
 | `/api/train/start` | POST | 启动训练（body 即表单参数） |
 | `/api/train/stop` | POST | 停止（`{"run": name}` 可选） |
 | `/api/robot/*` | GET/POST | **反向代理**到 `XVLA_ROBOT_BRIDGE`（默认 `http://127.0.0.1:18010`），原样透传状态码、`Content-Type`、`X-Frame-Seq` |
+| `/api/mission/*` | GET/POST | **反向代理**到任务后端 `XVLA_MISSIONS`（默认 `http://127.0.0.1:18013` → gm-OMEN `:8013`），前缀换成 `/api/`；`start/stop/dry-run/grasp-z/pose` 超时放宽到 90 s。只有 8934 实例有 |
 
 状态桥自身的接口（`robot_bridge.py`，挂在 8010/18010）：
 
