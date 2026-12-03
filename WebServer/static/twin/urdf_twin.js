@@ -204,12 +204,15 @@ export async function createTwin(host, opts = {}) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x0a0c11, 3.4, 7.5);
 
+  // 初始视角和「复位视角」共用；robot.html 用默认，任务页传 { pos, target } 聚焦交接区
+  const view = opts.view || { pos: [1.28, -1.30, 1.02], target: [0, 0, 0.44] };
+
   const camera = new THREE.PerspectiveCamera(40, 1, 0.03, 30);
   camera.up.set(0, 0, 1); // URDF 是 Z 向上
-  camera.position.set(1.28, -1.30, 1.02);
+  camera.position.set(...view.pos);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0, 0.44);
+  controls.target.set(...view.target);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 0.5;
@@ -387,10 +390,13 @@ export async function createTwin(host, opts = {}) {
     setJointDeg,
     applyState,
     joints,
+    scene,                       // 任务页往里加轨迹线、标记用；robot.html 不用
+    add(obj) { scene.add(obj); },
+    remove(obj) { scene.remove(obj); },
     fps: () => (fpsAcc > 0 ? fpsN / fpsAcc : 0),
     resetView() {
-      camera.position.set(1.28, -1.30, 1.02);
-      controls.target.set(0, 0, 0.44);
+      camera.position.set(...view.pos);
+      controls.target.set(...view.target);
       controls.update();
     },
     frontView() {

@@ -59,6 +59,8 @@ PAGES = {
     "/infer/": "infer.html",
     "/collect": "collect.html",
     "/collect/": "collect.html",
+    "/mission": "missions.html",
+    "/mission/": "missions.html",
 }
 
 # 真机状态桥：只读采样进程必须跑在有硬件访问权的机器上（gm-OMEN 有线网口）。
@@ -77,6 +79,13 @@ COLLECTOR_TIMEOUT = float(os.environ.get("XVLA_COLLECTOR_TIMEOUT", "8.0"))
 
 # 3D 鼠标遥操作后端（gm-OMEN :8012 → 反代 18012），同样透明代理
 TELEOP = os.environ.get("XVLA_TELEOP", "http://127.0.0.1:18012")
+
+# 任务后端（gm-OMEN :8013 → 反代 18013）：三个 mission 的配置与启动/停止，同样透明代理。
+MISSIONS = os.environ.get("XVLA_MISSIONS", "http://127.0.0.1:18013")
+# 这几条要等预检、控制器应答、视觉环境里的 Z 高度工具，或逐级升级的停止信号，单独放宽超时。
+MISSION_SLOW_ROUTES = ("/api/mission/start", "/api/mission/stop", "/api/mission/dry-run",
+                       "/api/mission/grasp-z", "/api/mission/pose")
+MISSION_TIMEOUT = float(os.environ.get("XVLA_MISSIONS_TIMEOUT", "90.0"))
 
 # 帧级固定字段（前端表格按这个顺序渲染）
 FRAME_FIELDS = ("episode_index", "frame_index", "timestamp", "task_index", "index")
@@ -691,6 +700,13 @@ class Handler(BaseHTTPRequestHandler):
                                      hint="在 gm-OMEN 上执行 ~/anaconda3/envs/lerobot06/bin/python teleop_bridge.py --port 8012，"
                                           "并保持 ssh -N -R 18012:127.0.0.1:8012 反代")
 
+    def _mission_proxy(self, method: str, route: str, query: str, payload=None, timeout=None):
+        """透明转发到任务后端（gm-OMEN :8013 → 反代 18013）。"""
+        return self._upstream_proxy(MISSIONS, "/api/mission/", "任务后端",
+                                     method, route, query, payload, timeout,
+                                     hint="在 gm-OMEN 上执行 ~/anaconda3/envs/lerobot06/bin/python mission_bridge.py --port 8013，"
+                                          "并保持 ssh -N -R 18013:127.0.0.1:8013 反代")
+
     def _upstream_proxy(self, base: str, prefix: str, label: str,
                         method: str, route: str, query: str, payload,
                         timeout, hint: str = ""):
@@ -745,6 +761,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._collector_proxy("GET", route, parsed.query)
             if route.startswith("/api/teleop/"):
                 return self._teleop_proxy("GET", route, parsed.query)
+            if route.startswith("/api/mission/"):
+                return self._mission_proxy("GET", route, parsed.query,
+                                           timeout=MISSION_TIMEOUT if route in MISSION_SLOW_ROUTES else None)
             if route.startswith("/api/"):
                 return self._api(route, q)
             if route in PAGES:
@@ -776,6 +795,9 @@ class Handler(BaseHTTPRequestHandler):
                                              timeout=180.0 if slow else None)
             if parsed.path.startswith("/api/teleop/"):
                 return self._teleop_proxy("POST", parsed.path, parsed.query, body or {})
+            if parsed.path.startswith("/api/mission/"):
+                return self._mission_proxy("POST", parsed.path, parsed.query, body or {},
+                                           timeout=MISSION_TIMEOUT if parsed.path in MISSION_SLOW_ROUTES else None)
             if parsed.path == "/api/train/start":
                 if TRAINER is None:
                     raise RuntimeError("训练模块不可用")

@@ -1,0 +1,60 @@
+{
+  "schema": "mission2_waypoints_v1",
+  "calibrated": false,
+  "vision_root": "/home/gm/Project/vision",
+  "controller": {
+    "ip": "192.168.1.10",
+    "port": 25000,
+    "timeout_s": 2.0,
+    "known_task_names": [
+      "HSrobot_ExampleV3",
+      "HSrobot_Remote",
+      "lerobot_hs3",
+      "hsR",
+      "lerobot_left_arm_example"
+    ]
+  },
+  "motion": {
+    "arrival_tolerance_deg": 0.2,
+    "start_delta_deg": 0.05,
+    "start_timeout_s": 3.0,
+    "move_timeout_s": 60.0,
+    "poll_s": 0.1,
+    "stable_samples": 5,
+    "still_window_s": 0.6,
+    "still_tolerance_deg": 0.05
+  },
+  "hands": {
+    "timeout_s": 12.0,
+    "poll_s": 0.1,
+    "stable_samples": 3,
+    "left_open_position": 0,
+    "left_position_tolerance_raw": 5,
+    "right_close_force_percent": null,
+    "right_close_speed_percent": null
+  },
+  "vision_timeouts_s": {
+    "terminals": 1800,
+    "capacitors": 1800,
+    "tam": 600,
+    "zlpfc": 600
+  },
+  "objects": {
+    "tam": {
+      "left_handoff_path": [],
+      "right_receive_path": [],
+      "left_retreat_path": [],
+      "right_green_path": [],
+      "right_retreat_path": [],
+      "left_start_path": []
+    },
+    "zlpfc": {
+      "left_handoff_path": [],
+      "right_receive_path": [],
+      "left_retreat_path": [],
+      "right_green_path": [],
+      "right_retreat_path": [],
+      "left_start_path": []
+    }
+  }
+}

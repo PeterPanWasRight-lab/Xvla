@@ -15,6 +15,7 @@ Mac 负载高时结果不可信，放到 gm-OMEN 上跑：`bash run_on_gmomen.sh
 | `right_arm_shared_offline.py` | 「别人在用左臂、这里测右臂」的演练（46 项，见下） |
 | `fake_latency_controller.py` | 假控制器（带反应延迟），给上面的测试复用 |
 | `bridge_ready_offline.py` / `cell_calib_reconnect_offline.py` / `test_teach_offline.py` | 桥的就绪判定、标定断线重连、Teach 通道（更早的） |
+| `mission_bridge_offline.py` | 任务后端 `mission_bridge.py`（60 项）：拒绝启动的各条件、停止的信号顺序、点位保存与标定回落、Z 写入只经现有工具、运行中锁配置；12-01 晚加了点位方案增删查（另存为 / 删除 / 切换）、带到位后动作和轨迹设置的保存与校验、"忽略右手"开关、起始位路径（保存 / 缺失检查 / 自动填充）、阶段清单与编排器一致、启动命令带 `--config`。夹具的临时配置自己清空点位并显式写 `calibrated`，不依赖所在机器上的 `mission2/waypoints.json`。最后 8 项是 ps 的 server.py 代理（gm-OMEN 上没有 server.py，会报 ImportError，只跑前 50 项） |
 
 ## 别人在用左臂时只测右臂
 

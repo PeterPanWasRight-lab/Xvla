@@ -50,3 +50,6 @@ backup_*/
 # uv 的包缓存和 Python 解释器
 .uvcache/
 .uvpython/
+
+# ZCode 会话的计划文件（本机工具目录，不入库）
+.zcode/

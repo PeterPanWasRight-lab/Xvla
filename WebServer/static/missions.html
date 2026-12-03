@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xvla · 任务控制</title>
+<style>
+  :root{
+    --bg:#0f1115; --bg2:#161922; --bg3:#1d212b; --line:#2a2f3a;
+    --fg:#e6e9ef; --fg2:#9aa3b2; --fg3:#6b7484;
+    --accent:#4f9cf9; --accent2:#39d0a3; --warn:#f2b544; --err:#ef5f5f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --col-left:440px; --radius:8px; --fast:.15s;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;overflow:hidden;letter-spacing:.01em}
+  .app{display:grid;grid-template-columns:var(--col-left) minmax(0,1fr);grid-template-rows:46px 38px minmax(0,1fr);height:100%}
+
+  header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  header h1{font-size:13px;font-weight:600;margin:0;letter-spacing:.02em;white-space:nowrap}
+  header h1 span{color:var(--accent)}
+  header .sub{color:var(--fg3);font-size:11.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  a.back{color:var(--fg3);text-decoration:none;font-family:var(--mono);font-size:11px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg3);white-space:nowrap}
+  a.back:hover{color:var(--fg)}
+  .badges{display:flex;gap:7px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+  .badge{display:inline-flex;gap:5px;align-items:center;font-family:var(--mono);font-size:10.5px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);border-radius:5px;padding:2px 7px;white-space:nowrap}
+  .badge b{color:var(--fg);font-weight:600}
+  .badge.ok{border-color:#1f6b52;color:var(--accent2)}
+  .badge.warn{border-color:#5a4a1e;color:var(--warn)}
+  .badge.err{border-color:#6b2b2b;color:#ff9b9b}
+
+  .tabs{grid-column:1/-1;display:flex;gap:2px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  .tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--fg2);padding:0 14px;height:36px;font-weight:500;display:inline-flex;gap:8px;align-items:center}
+  .tabs button:hover{color:var(--fg)}
+  .tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg)}
+  .tabs button em{font-style:normal;font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);border:1px solid var(--line);border-radius:4px;padding:0 5px;line-height:16px}
+  .tabs button[aria-selected=true] em[data-kind=ready]{color:var(--accent2);border-color:#1f6b52}
+
+  .panel{grid-column:1/-1;display:grid;grid-template-columns:var(--col-left) minmax(0,1fr);min-height:0}
+  .panel[hidden]{display:none}
+  .panel.empty{grid-template-columns:1fr;place-items:center;padding:20px}
+  aside{background:var(--bg2);border-right:1px solid var(--line);overflow:auto;padding:12px 14px 24px;min-height:0}
+  main{overflow:auto;padding:14px 16px 40px;min-height:0}
+
+  .sect{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+  .sect:first-child{margin-top:0}
+  .sect .hint{margin-left:auto;text-transform:none;letter-spacing:0;font-size:11px;color:var(--fg3);font-family:var(--mono)}
+  .note{color:var(--fg3);font-size:11.5px;margin:0 0 8px;line-height:1.6}
+  .linkbtn{background:none;border:0;color:var(--fg3);padding:5px 6px;margin:-5px -6px;font:inherit;font-size:11px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+  .linkbtn:hover{color:var(--fg)}
+  .linkbtn:disabled{color:var(--fg3);opacity:.5;cursor:not-allowed;text-decoration:none}
+
+  .field{display:grid;grid-template-columns:1fr 180px;gap:8px;align-items:center;margin-bottom:7px}
+  .field label{font-size:12px;color:var(--fg2)}
+  input,select{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;outline:none;padding:5px 8px;width:100%}
+  input:focus,select:focus{border-color:var(--accent)}
+  button{font:inherit;cursor:pointer;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:6px 11px;letter-spacing:.02em;display:inline-flex;align-items:center;gap:6px}
+  button:hover:not(:disabled){background:#252a35;border-color:#3a4150}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#08111f;font-weight:600}
+  button.primary:hover:not(:disabled){background:#6aabfa;border-color:#6aabfa}
+  button.danger{background:#3a1c1c;border-color:#6b2b2b;color:#ffb3b3}
+  button.danger:hover:not(:disabled){background:#4a2222}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  input.bad{border-color:var(--err)}
+  .ic{flex:none}
+
+  .preflight{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .pf{display:grid;grid-template-columns:16px 1fr;gap:8px;padding:6px 10px;font-size:11.5px;border-bottom:1px solid #20242e;align-items:start}
+  .pf:last-child{border-bottom:0}
+  .pf .dot{width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--fg3)}
+  .pf.ok .dot{background:var(--accent2)}
+  .pf.warn .dot{background:var(--warn)}
+  .pf.error .dot{background:var(--err)}
+  .pf .lb{color:var(--fg)}
+  .pf.error .lb{color:#ff9b9b}
+  .pf .dt{color:var(--fg3);font-size:10.8px;font-family:var(--mono);overflow-wrap:anywhere}
+  .pf.error .dt{color:var(--warn)}
+
+  .ztable{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .zrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;padding:7px 10px;border-bottom:1px solid #20242e;align-items:center}
+  .zrow:last-child{border-bottom:0}
+  .zrow .nm{font-weight:600;font-size:12px}
+  .zrow .zstate{font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin-left:6px}
+  .zrow .rg{grid-column:1/-1;color:var(--fg3);font-size:10.5px;font-family:var(--mono)}
+  .zrow .edit{display:flex;gap:6px;align-items:center}
+  .zrow input{width:80px;text-align:right;font-family:var(--mono);padding:4px 6px}
+  .zrow .cur{font-family:var(--mono);font-size:12px;color:var(--fg2);min-width:52px;text-align:right}
+  .zrow button{padding:4px 9px;font-size:11.5px}
+  .zerr{grid-column:1/-1;color:#ff9b9b;font-size:11px;font-family:var(--mono);overflow-wrap:anywhere}
+  .zbad{grid-column:1/-1;color:var(--fg3);font-size:11px;font-family:var(--mono);overflow-wrap:anywhere}
+
+  .wp-meta{font-family:var(--mono);font-size:10.8px;color:var(--fg3);margin:-2px 0 8px;line-height:1.6}
+  /* 点位表：固定列宽，七列均分；输入框去掉步进箭头、内边距收紧，-40.937 这样的值要能完整显示 */
+  table.joints{width:100%;table-layout:fixed;border-collapse:collapse;font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums}
+  table.joints th{color:var(--fg3);font-weight:500;font-size:10px;letter-spacing:.06em;text-align:right;padding:2px 3px}
+  table.joints th:first-child{text-align:center;width:20px}
+  table.joints th:last-child,table.joints td:last-child{padding-right:1px}
+  table.joints td{padding:1px}
+  table.joints td.idx{text-align:center;color:var(--fg3);cursor:pointer;width:20px}
+  table.joints input{padding:3px 1px;text-align:right;font-size:10.5px;appearance:textfield;-moz-appearance:textfield}
+  table.joints input::-webkit-outer-spin-button,table.joints input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  table.joints tr.sel td{background:#20242e}
+  table.joints tr.sel td.idx{color:var(--fg)}
+  .wp-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .wp-actions button{font-size:11.5px;padding:5px 9px}
+  .pose-hint{font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin:6px 0 0;overflow-wrap:anywhere;line-height:1.6}
+  .calib{margin-top:10px;font-size:11.5px;color:var(--fg2);display:flex;gap:8px;align-items:flex-start;line-height:1.5}
+  .setblock{margin-bottom:4px}
+  .setblock>label{display:block;font-size:12px;color:var(--fg2);margin-bottom:4px}
+  .setrow{display:flex;gap:6px;align-items:center}
+  .setrow select{flex:1;min-width:0}
+  .setrow button{font-size:11.5px;padding:5px 8px;white-space:nowrap}
+  .motion{border:1px solid var(--line);border-radius:8px;padding:8px 10px 4px;margin-bottom:4px;background:var(--bg2)}
+  .mrow{display:grid;grid-template-columns:56px minmax(0,1fr) 44px;gap:8px;align-items:center;margin-bottom:6px}
+  .mrow label{font-size:12px;color:var(--fg2)}
+  .mrow select{grid-column:2/4}
+  .mrow output{font-family:var(--mono);font-size:11px;text-align:right;color:var(--fg)}
+  .mrow input[type=range]{width:100%;accent-color:var(--accent)}
+  .ignrow{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--fg2);margin:2px 0 0;cursor:pointer}
+  .ignrow input{width:auto;margin:0;accent-color:var(--warn)}
+  .ignrow input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #motion-ignore-note{display:none}
+  #motion-ignore-note.show{display:block;color:var(--warn)}
+  .dlg-warn{color:var(--warn);margin:8px 0 0}
+  table.joints td.idx .amark{display:block;width:6px;height:6px;border-radius:50%;background:var(--warn);margin:2px auto 0}
+  .actedit{margin:8px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg2)}
+  .actedit[hidden]{display:none}
+  .ae-title{font-size:12px;color:var(--fg);margin-bottom:6px}
+  .ae-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .ae-slots label{display:block;font-size:10.5px;color:var(--fg3);margin-bottom:2px}
+  .ae-slots select{width:100%;font-size:11.5px}
+  .ae-why{font-size:11px;color:var(--fg3);margin-top:6px;line-height:1.5}
+  #dlg-body input[type=text]{width:100%;margin-top:6px}
+  .twin3d .ovr label{display:inline-flex;gap:4px;align-items:center;font-size:11px;color:var(--fg2);background:rgba(22,25,34,.85);border:1px solid var(--line);border-radius:6px;padding:3px 6px;white-space:nowrap}
+  .twin3d .ovr select{font-size:11px;color:var(--fg);background:var(--bg3)}
+  .calib .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:5px;flex:none}
+  .calib.ok .dot{background:var(--accent2)}
+  .calib .miss{display:block;color:var(--fg3);font-size:11px;font-family:var(--mono);overflow-wrap:anywhere}
+  .inline-err{color:#ff9b9b;font-size:11.5px;margin:8px 0 0;font-family:var(--mono);overflow-wrap:anywhere}
+  .inline-err:empty{display:none}
+
+  .banner{display:flex;gap:10px;align-items:flex-start;border:1px solid #5a4a1e;background:#1d1a12;color:var(--warn);border-radius:var(--radius);padding:9px 12px;margin-bottom:12px;font-size:12px;line-height:1.55}
+  .banner.err{border-color:#6b2b2b;background:#1d1215;color:#ffb3b3}
+  .banner.info{border-color:#1f4468;background:#121923;color:var(--fg2)}
+  .banner .ic{margin-top:2px}
+  .banner code{font-family:var(--mono);font-size:11px;color:var(--fg2);overflow-wrap:anywhere}
+  .banner p{margin:0}
+  .banner[hidden]{display:none}
+
+  .status{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+  .status .cell{background:var(--bg2);padding:9px 11px;min-width:0}
+  .status .k{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+  .status .v{font-family:var(--mono);font-size:15px;margin-top:2px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .status .v small{font-size:10.5px;color:var(--fg3);margin-left:3px}
+  #st-stage{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45}
+  .status .v.run{color:var(--accent2)}
+  .status .v.bad{color:#ff9b9b}
+  .status .v.warn{color:var(--warn)}
+  .progress{height:4px;background:#232833;border-radius:2px;overflow:hidden;margin-top:8px}
+  .progress i{display:block;height:100%;background:var(--accent2);width:100%;transform:scaleX(0);transform-origin:left;transition:transform .4s ease}
+
+  .runcard{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:center}
+  .runcard .k{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);margin-bottom:4px}
+  .cmd{font-family:var(--mono);font-size:10.5px;color:var(--fg2);background:#0c0e13;border:1px solid var(--line);border-radius:6px;padding:7px 10px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;max-height:84px;overflow:auto}
+  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .actions label{color:var(--fg2);font-size:12px;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+  .actions select{width:auto}
+  .why{grid-column:1/-1;color:var(--fg3);font-size:11.5px;line-height:1.6}
+  .why.err{color:#ff9b9b}
+  .why:empty{display:none}
+
+  .group{margin-bottom:12px}
+  .group h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);margin:0 0 2px 14px;font-weight:500}
+  .stages{list-style:none;margin:0;padding:0 0 0 4px;border-left:1px solid #2a3040;margin-left:7px}
+  .st{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:start;padding:5px 0}
+  .st .mk{width:10px;height:10px;border-radius:50%;border:2px solid var(--fg3);background:var(--bg);margin-left:-11px;margin-top:5px}
+  .st.done .mk{background:var(--accent2);border-color:var(--accent2)}
+  .st.run .mk{border-color:var(--warn)}
+  .st.err .mk{background:var(--err);border-color:var(--err)}
+  .st .lb{color:var(--fg3);font-size:12px;line-height:1.5}
+  .st.done .lb,.st.run .lb{color:var(--fg)}
+  .st.err .lb{color:#ff9b9b}
+  .st .mt{font-family:var(--mono);font-size:10.5px;color:var(--fg3);text-align:right;white-space:nowrap;line-height:1.6}
+  .st.skip .mk{border-style:dashed;border-color:var(--fg3)}
+  .st .lb .why{display:block;color:var(--fg3);font-family:var(--mono);font-size:10.5px;overflow-wrap:anywhere;margin-top:2px}
+  .st .lb .er{display:block;color:#ff9b9b;font-family:var(--mono);font-size:10.5px;overflow-wrap:anywhere;margin-top:2px}
+  .st .mt .arm{border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:6px;white-space:nowrap}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,.55)}60%{box-shadow:0 0 0 5px rgba(242,181,68,0)}}
+  .st.run .mk{animation:pulse 1.6s ease-out infinite}
+
+  .twin3d{position:relative;height:380px;background:#0a0c11;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:14px}
+  .twin3d canvas{display:block;width:100%;height:100%}
+  .twin3d .ov,.twin3d .ovr,.twin3d .ovb,.twin3d .hint,.twin3d .loading,.twin3d .failed{z-index:1}
+  .twin3d .ov{position:absolute;left:11px;top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;pointer-events:none}
+  .twin3d .ovr{position:absolute;right:11px;top:10px;display:flex;gap:6px}
+  .twin3d .ovb{position:absolute;left:11px;bottom:10px;display:flex;gap:14px;font-family:var(--mono);font-size:10.5px;color:var(--fg3);pointer-events:none;flex-wrap:wrap}
+  .twin3d .ovb i{display:inline-block;width:18px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:5px}
+  .twin3d .ovb i.dash{border-top-style:dashed;border-top-color:var(--accent2)}
+  .twin3d .ovb i.sel{border-top-color:var(--warn)}
+  .twin3d .hint{position:absolute;right:11px;bottom:10px;font-family:var(--mono);font-size:10.5px;color:var(--fg3);pointer-events:none}
+  .twin3d .loading{position:absolute;inset:0;display:grid;place-content:center;gap:8px;text-align:center;background:#0a0c11;color:var(--fg2);font-size:12px}
+  .twin3d .loading .bar{width:220px;height:4px;background:#1d222c;border-radius:3px;overflow:hidden;margin:0 auto}
+  .twin3d .loading .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .twin3d .loading[hidden]{display:none}
+  .twin3d .failed{position:absolute;inset:0;display:grid;place-content:center;gap:6px;text-align:center;color:var(--fg2);font-size:12px;padding:16px}
+  .twin3d .failed[hidden]{display:none}
+  .twin3d .failed code{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+  .twin3d .ovr button{padding:4px 9px;font-size:11px;background:rgba(22,25,34,.85)}
+  .twin3d .ovr button.on{border-color:var(--accent);color:var(--accent)}
+  .twin3d .badge{background:rgba(22,25,34,.85)}
+  .twin3d .badge[hidden]{display:none}
+  .twin3d .badge.run{border-color:#5a4a1e;color:var(--warn)}
+  .twin3d .badge .dot{width:7px;height:7px;border-radius:50%;background:var(--fg3);flex:none}
+  .twin3d .badge.ok .dot{background:var(--accent2)}
+  .twin3d .badge.err .dot{background:var(--err)}
+  .twin3d .badge.run .dot{background:var(--warn);animation:tpulse 1.2s ease-in-out infinite}
+  @keyframes tpulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+  pre.log{font-family:var(--mono);font-size:10.8px;line-height:1.65;color:#b9c2d0;background:#0b0d12;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0;height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  pre.log .l-err{color:#ff9b9b}
+  pre.log .l-ok{color:#8fe0c0}
+
+  .emptybox{max-width:440px;text-align:center;color:var(--fg2)}
+  .emptybox .ic{color:var(--fg3);margin-bottom:12px}
+  .emptybox h2{font-size:15px;font-weight:600;color:var(--fg);margin:0 0 6px;letter-spacing:-.01em}
+  .emptybox p{margin:0;line-height:1.6;max-width:42ch}
+  .emptybox .badge{display:table;margin:0 auto 14px}
+
+  .modal{position:fixed;inset:0;background:rgba(8,10,14,.62);display:grid;place-items:center;z-index:20;padding:16px}
+  .modal[hidden]{display:none}
+  .dialog{background:var(--bg2);border:1px solid var(--line);border-radius:10px;max-width:480px;width:100%;padding:16px 18px;box-shadow:0 18px 48px rgba(0,0,0,.5);animation:in var(--fast) ease-out}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .dialog h2{font-size:14px;font-weight:600;margin:0 0 8px}
+  .dialog p{color:var(--fg2);margin:0 0 8px;line-height:1.6}
+  .dialog p:last-of-type{margin-bottom:14px}
+  .dialog code{font-family:var(--mono);font-size:11px;color:var(--fg)}
+  .dialog .acts{display:flex;gap:8px;justify-content:flex-end}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);background:var(--bg3);border:1px solid var(--line);border-radius:8px;padding:8px 14px;color:var(--fg);font-size:12px;opacity:0;pointer-events:none;transition:opacity var(--fast),transform var(--fast);z-index:30;max-width:min(92vw,560px);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.ok{border-color:#1f6b52}
+  .toast.err{border-color:#6b2b2b}
+
+  @media (prefers-reduced-motion:reduce){.st.run .mk{animation:none}.progress i,.toast,.dialog{transition:none;animation:none}}
+  @media (max-width:1180px){.status{grid-template-columns:repeat(3,1fr)}.runcard{grid-template-columns:1fr}.actions{justify-content:flex-start}}
+  @media (max-width:900px){
+    body{overflow:auto}
+    .app{grid-template-columns:1fr;grid-template-rows:46px 38px auto;height:auto;min-height:100%}
+    .panel{grid-template-columns:1fr;align-content:start}
+    .panel.empty{min-height:60vh}
+    aside{border-right:0;border-bottom:1px solid var(--line)}
+    header .sub{display:none}
+    .tabs{padding:0 8px}
+    .tabs button{padding:0 10px}
+    .st{grid-template-columns:16px minmax(0,1fr)}
+    .st .mt{grid-column:2;text-align:left;white-space:normal;overflow-wrap:anywhere}
+  }
+  @media (max-width:520px){
+    .status{grid-template-columns:repeat(2,1fr)}header{gap:8px}main{padding:12px 12px 32px}aside{padding:12px 12px 24px}
+    .tabs{overflow-x:auto}
+    .tabs button{white-space:nowrap;padding:0 9px}
+    .tabs button em{white-space:nowrap}
+    .twin3d{height:300px}
+    .twin3d .hint{display:none}
+    .actions label{flex:1 1 100%}
+    .actions button{flex:1 1 0;min-width:0;justify-content:center;white-space:nowrap;padding:6px 6px}
+  }
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#2a3040;border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-play" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5v9l7.5-4.5z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8" rx="1"/></symbol>
+  <symbol id="i-dry" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="2.5" width="9" height="11" rx="1.5"/><path d="M6 1.5h4v2H6z"/><path d="M5.5 8l1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.5V5h-2.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5 14.5 13.5h-13z"/><path d="M8 6.5v3.5M8 11.8v.2"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v3.5M10 2v3.5M4 5.5h8v2.5a4 4 0 0 1-8 0z"/><path d="M8 12v2.5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h8l2 2v8H3z"/><path d="M5 3v3.5h5V3M5 13V9h6v4"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14V2.5"/><path d="M4 3h8l-1.5 3L12 9H4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="52" height="44" rx="4" stroke-dasharray="4 4"/><rect x="14" y="22" width="10" height="10" rx="2"/><rect x="40" y="22" width="10" height="10" rx="2"/><rect x="27" y="36" width="10" height="10" rx="2"/><path d="M24 27h16M19 32v4a3 3 0 0 0 3 3h5M45 32v4a3 3 0 0 1-3 3h-5" stroke-dasharray="3 3"/></symbol>
+</svg>
+
+<div class="app">
+  <header>
+    <a class="back" href="/">← 主页</a>
+    <h1>Xvla<span> · </span>任务控制</h1>
+    <span class="sub">mission2/run_mission2.py · YOLO 识别 → 抓取 → 双臂交接</span>
+    <div class="badges" id="badges" aria-live="polite"><span class="badge">加载中…</span></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="任务">
+    <button role="tab" id="tab-mission1" aria-selected="false" aria-controls="panel-mission1" data-tab="mission1">Mission 1 <em data-kind="not_implemented">未实现</em></button>
+    <button role="tab" id="tab-mission2" aria-selected="true" aria-controls="panel-mission2" data-tab="mission2">Mission 2 <em data-kind="ready">可配置</em></button>
+    <button role="tab" id="tab-mission3" aria-selected="false" aria-controls="panel-mission3" data-tab="mission3">Mission 3 <em data-kind="not_implemented">未实现</em></button>
+  </nav>
+
+  <section class="panel empty" id="panel-mission1" role="tabpanel" aria-labelledby="tab-mission1" hidden>
+    <div class="emptybox">
+      <svg class="ic" width="64" height="64" aria-hidden="true"><use href="#i-plan"/></svg>
+      <span class="badge">未实现</span>
+      <h2>Mission 1 还没有代码</h2>
+      <p>流程写好、接上任务后端之后，这里会出现它的配置项和启动控制。现在可以先去配置 Mission 2。</p>
+      <p style="margin-top:12px"><button type="button" data-goto="mission2">打开 Mission 2</button></p>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-mission2" role="tabpanel" aria-labelledby="tab-mission2">
+    <aside>
+      <div class="sect">启动前检查<span class="hint"><button type="button" class="linkbtn" id="pf-refresh">重新检查</button></span></div>
+      <div class="preflight" id="preflight"><div class="pf"><i class="dot"></i><div><div class="lb">正在检查…</div></div></div></div>
+
+      <div class="sect">抓取 Z 高度<span class="hint">基坐标法兰 · mm</span></div>
+      <p class="note">YOLO 识别到物体后，夹爪下到这个高度抓取。写入会改视觉工程里的抓取模板，下次抓取生效；不需要机器人在线。</p>
+      <div class="ztable" id="ztable"><div class="zrow"><span class="nm">正在读取…</span></div></div>
+
+      <div class="sect">点位方案<span class="hint">每套各自标定</span></div>
+      <div class="setblock"><label for="wp-set">方案</label>
+        <div class="setrow">
+          <select id="wp-set" aria-label="点位方案"><option value="default">default（默认）</option></select>
+          <button type="button" id="set-save-as" title="把当前方案整份复制成一个新方案">另存为</button>
+          <button type="button" id="set-del" class="danger" title="删除当前方案；文件挪到 backups 下，可以找回">删除</button>
+        </div>
+      </div>
+      <p class="note">编辑器、演练和一键启动都针对选中的方案。新方案从当前方案复制而来，回到未标定。</p>
+
+      <div class="sect">轨迹设置<span class="hint">点位运动方式与速度</span></div>
+      <div class="motion" id="motion">
+        <div class="mrow"><label for="motion-mode">运动方式</label><select id="motion-mode"><option value="moveToPoint">moveToPoint（默认）</option><option value="nfs_j">J 指令（可调速）</option></select></div>
+        <div class="mrow"><label for="motion-speed">速度</label><input type="range" id="motion-speed" min="10" max="100" step="5" value="50"><output id="motion-speed-out" for="motion-speed">50%</output></div>
+        <p class="note" id="motion-note"></p>
+        <label class="ignrow" for="motion-ignore-right"><input type="checkbox" id="motion-ignore-right"> 忽略右手（调试）</label>
+        <p class="note" id="motion-ignore-note">右手链路不通时用：右手的动作不执行，也不查右手夹持；左夹爪会在右手没有接住的情况下打开，物体会在交接点掉落。</p>
+        <div class="wp-actions"><button type="button" id="motion-save">保存轨迹设置</button></div>
+        <p class="inline-err" id="motion-error" role="alert"></p>
+      </div>
+
+      <div class="sect">交接点位<span class="hint">MOVEJ · 关节角 ° · 点号旁的黄点表示到位后有动作</span></div>
+      <div class="field"><label for="wp-object">物体</label><select id="wp-object"><option value="tam">TAM</option><option value="zlpfc">ZLPFC</option></select></div>
+      <div class="field"><label for="wp-path">路径</label><select id="wp-path"></select></div>
+      <div class="wp-meta" id="wp-meta"></div>
+      <table class="joints">
+        <thead><tr><th scope="col">#</th><th scope="col">J1</th><th scope="col">J2</th><th scope="col">J3</th><th scope="col">J4</th><th scope="col">J5</th><th scope="col">J6</th><th scope="col">J7</th></tr></thead>
+        <tbody id="wp-rows"></tbody>
+      </table>
+      <div class="wp-actions">
+        <button type="button" id="wp-read"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-cross"/></svg>读取当前关节角</button>
+        <button type="button" id="wp-add"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-plus"/></svg>加一个点</button>
+        <button type="button" id="wp-del" class="danger"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-trash"/></svg>删除选中点</button>
+        <button type="button" id="wp-copy" disabled><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-copy"/></svg><span id="wp-copy-label">用 TAM 的这条路径覆盖</span></button>
+      </div>
+      <div class="actedit" id="actedit" hidden>
+        <div class="ae-title" id="ae-title"></div>
+        <div class="ae-slots" id="ae-slots"></div>
+        <div class="ae-why">臂到位停稳后才执行，按顺序做；每个动作都等到确认（夹到 / 松开）才做下一个。左夹爪正夹着东西时，只有右手已确认夹住才允许松开。</div>
+      </div>
+      <p class="pose-hint" id="pose-hint"></p>
+      <div class="wp-actions">
+        <button type="button" id="wp-save"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-save"/></svg>保存</button>
+        <button type="button" id="wp-calibrate"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-flag"/></svg>标记为已标定</button>
+      </div>
+      <p class="inline-err" id="wp-error" role="alert"></p>
+      <div class="calib" id="calib"><i class="dot"></i><span></span></div>
+    </aside>
+
+    <main>
+      <div class="banner" id="banner" hidden></div>
+
+      <div class="status" id="status">
+        <div class="cell"><div class="k">状态</div><div class="v" id="st-state">—</div></div>
+        <div class="cell"><div class="k">当前阶段</div><div class="v" id="st-stage">—</div></div>
+        <div class="cell"><div class="k">进度</div><div class="v" id="st-prog">—</div><div class="progress"><i id="st-bar"></i></div></div>
+        <div class="cell"><div class="k">已用时间</div><div class="v" id="st-elapsed">—</div></div>
+        <div class="cell"><div class="k">PID</div><div class="v" id="st-pid">—</div></div>
+        <div class="cell"><div class="k">退出码</div><div class="v" id="st-exit">—</div></div>
+      </div>
+
+      <div class="runcard">
+        <div><div class="k">启动命令</div><div class="cmd" id="cmd">正在读取…</div></div>
+        <div class="actions">
+          <label for="countdown">倒计时
+            <select id="countdown"><option value="3">3 秒</option><option value="5" selected>5 秒</option><option value="10">10 秒</option><option value="30">30 秒</option></select>
+          </label>
+          <button type="button" id="btn-start" class="primary" disabled><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-play"/></svg>一键启动</button>
+          <button type="button" id="btn-dry" disabled><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-dry"/></svg>演练</button>
+          <button type="button" id="btn-stop" class="danger" disabled><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-stop"/></svg>停止</button>
+        </div>
+        <div class="why" id="start-why" role="status"></div>
+      </div>
+
+      <div class="twin3d" id="twin3d">
+        <div class="ov">
+          <span class="badge" id="twin3d-src"><span class="dot"></span>加载中…</span>
+          <span class="badge" id="twin3d-note" hidden></span>
+        </div>
+        <div class="ovr">
+          <button type="button" id="twin3d-live" class="on">跟随实时</button>
+          <button type="button" id="twin3d-traj" class="on">轨迹：开</button>
+          <label class="tspeed">动画速度<select id="twin3d-speed" aria-label="动画速度"><option value="0.5">×0.5</option><option value="1" selected>×1</option><option value="2">×2</option></select></label>
+          <button type="button" id="twin3d-view">复位视角</button>
+        </div>
+        <div class="ovb" id="twin3d-legend" hidden>
+          <span><i></i>TAM</span><span><i class="dash"></i>ZLPFC</span><span><i class="sel"></i>正在编辑的路径</span>
+        </div>
+        <div class="hint" id="twin3d-hint" hidden>拖拽旋转 · 滚轮缩放 · 右键平移 · 「演练」时按顺序播放轨迹</div>
+        <div class="loading" id="twin3d-loading"><div>正在加载 URDF 与网格…</div><div class="bar"><i id="twin3d-bar"></i></div><div id="twin3d-loadtxt" style="font-size:11px;color:var(--fg3)">—</div></div>
+        <div class="failed" id="twin3d-failed" hidden><div>3D 视图没有起来</div><code id="twin3d-failtxt"></code></div>
+      </div>
+
+      <div class="sect">阶段<span class="hint" id="stage-hint"></span></div>
+      <div id="stages"></div>
+
+      <div class="sect">日志<span class="hint" id="log-hint"></span></div>
+      <pre class="log" id="log" tabindex="0" aria-label="运行日志"></pre>
+    </main>
+  </section>
+
+  <section class="panel empty" id="panel-mission3" role="tabpanel" aria-labelledby="tab-mission3" hidden>
+    <div class="emptybox">
+      <svg class="ic" width="64" height="64" aria-hidden="true"><use href="#i-plan"/></svg>
+      <span class="badge">未实现</span>
+      <h2>Mission 3 还没有代码</h2>
+      <p>流程写好、接上任务后端之后，这里会出现它的配置项和启动控制。现在可以先去配置 Mission 2。</p>
+      <p style="margin-top:12px"><button type="button" data-goto="mission2">打开 Mission 2</button></p>
+    </div>
+  </section>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-body">
+    <h2 id="dlg-title"></h2>
+    <div id="dlg-body"></div>
+    <div class="acts"><button type="button" id="dlg-cancel">取消</button><button type="button" id="dlg-ok" class="primary">确定</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const API = '/api/mission';
+
+  const OBJECTS = { tam: 'TAM', zlpfc: 'ZLPFC', start: '任务开始' };
+  const ARM = { left: '左臂', right: '右臂' };
+  const PATHS = {
+    left_handoff_path: { label: '左臂到交接点', arm: 'left', hint: '左臂夹着物体直接 MOVEJ 到右灵巧手能接到的位置' },
+    right_receive_path: { label: '右臂到接收点', arm: 'right', hint: '右灵巧手张开着手从下方接近交接点；到位后左夹爪张开' },
+    left_retreat_path: { label: '左臂撤退', arm: 'left', hint: '左夹爪松开后，左臂离开交接区；到位后右灵巧手闭合' },
+    right_green_path: { label: '右臂到绿色区上方', arm: 'right', hint: '右手夹着物体移到绿色区域上方' },
+    right_retreat_path: { label: '右臂撤退', arm: 'right', hint: '右手松开后离开绿色区' },
+    // 任务一开始左臂先到这里：头部相机要从上方看料盘，臂停在镜头前会把料盘挡住。只跑 TAM 的这一份
+    left_start_path: { label: '左臂到起始位（让开料盘）', arm: 'left', hint: '任务一开始左臂先走到这里，头部相机才看得到料盘；只跑 TAM 的这一份', start: true },
+  };
+  const PATH_ORDER = Object.keys(PATHS).filter(p => !PATHS[p].start);   // 交接轨迹的 5 条（3D 和进度按这个来）
+  const START_PATH = Object.keys(PATHS).find(p => PATHS[p].start);
+  const OBJECT_STEPS = {
+    preflight: '抓取前检查',
+    pick_lift_60mm: 'YOLO 识别、抓取并抬高 60 mm',
+    enable_left_after_vision: '重新使能左臂',
+    open_right_hand: '右灵巧手张开（去接收点之前手必须是张开的）',
+    // 下面三个是 12-01 之前日志里的阶段名；现在夹爪 / 灵巧手动作挂在点位上（obj.act.<路径>[i].<k>）
+    right_hand_close: '右灵巧手闭合',
+    left_gripper_open: '左夹爪松开',
+    right_hand_open: '右灵巧手打开',
+  };
+  // 点位到位后可以挂的动作，和 mission2/orchestrator.py 的 ACTIONS 一致
+  const ACTIONS = {
+    left_gripper_open: { label: '左夹爪打开', short: '左爪开' },
+    left_gripper_close: { label: '左夹爪闭合', short: '左爪合' },
+    right_hand_open: { label: '右灵巧手打开', short: '右手开' },
+    right_hand_close: { label: '右灵巧手闭合', short: '右手合' },
+  };
+  const ACTION_ORDER = Object.keys(ACTIONS);
+  const MAX_ACTIONS = 3;
+  const SET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+  const ICON = (name, size = 14) => `<svg class="ic" width="${size}" height="${size}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+  const S = {
+    tab: 'mission2',
+    online: null, offlineDetail: '', offlineTicks: 0,
+    health: null, status: null, pre: null, preError: '', wp: null, z: null, zError: '', zerr: {},
+    ed: { object: 'tam', path: 'left_handoff_path', rows: [], sel: 0, dirty: false },
+    set: 'default', sets: [], motion: { mode: 'moveToPoint', speed: 50, dirty: false },
+    logNext: 0, logPid: null, logText: '', logPending: false, dry: '',
+    stopping: false, busy: false, reading: false, startError: '',
+    timer: null,
+  };
+
+  // ------------------------------------------------------------ 小工具
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  async function getJSON(url, opts) {
+    const res = await fetch(url, { cache: 'no-store', ...opts });
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* 不是 JSON */ }
+    if (!res.ok) throw new Error((body && body.error) || `HTTP ${res.status}`);
+    return body;
+  }
+  function postJSON(url, payload) {
+    return getJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) });
+  }
+  function fmtElapsed(s) {
+    s = Math.max(0, Math.floor(s));
+    const m = Math.floor(s / 60);
+    return (m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:` : `${m}:`) + String(s % 60).padStart(2, '0');
+  }
+  function stageLabel(name) {
+    if (name === 'terminals_to_blue') return '3 个端子 → 蓝色区域';
+    if (name === 'capacitors_to_orange') return '3 个电容 → 橙色区域';
+    const m = /^(\w+)\.(.+)$/.exec(name);
+    if (!m) return name;
+    const obj = OBJECTS[m[1]] || m[1];
+    const mv = /^move\.(\w+)\[(\d+)\]$/.exec(m[2]);
+    if (mv) return `${obj} · ${PATHS[mv[1]].label} ${+mv[2] + 1}`;
+    const ac = /^act\.(\w+)\[(\d+)\]\.(\d+)$/.exec(m[2]);
+    if (ac) {
+      const step = configPath(m[1], ac[1])[+ac[2]];
+      const action = step && step.after ? step.after[+ac[3]] : null;
+      return `${obj} · ${(ACTIONS[action] || {}).label || '动作'}（${PATHS[ac[1]] ? PATHS[ac[1]].label : ac[1]} ${+ac[2] + 1} 到位后）`;
+    }
+    return OBJECT_STEPS[m[2]] ? `${obj} · ${OBJECT_STEPS[m[2]]}` : name;
+  }
+  function prettyMissing(message) {
+    const m = /^objects\.(\w+)\.(\w+)/.exec(message);
+    return m && PATHS[m[2]] ? `${OBJECTS[m[1]] || m[1]} · ${PATHS[m[2]].label}` : message;
+  }
+  function cfgPaths() { return (S.wp && S.wp.config && S.wp.config.objects) || {}; }
+  function fmtZ(v) { const n = Number(v); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : String(v); }
+  // 点位统一成对象写法 {joints, after, speed_pct}；后端已经补好默认动作，这里再兜一次旧的 7 轴数组
+  function toStep(x) {
+    if (x && typeof x === 'object' && !Array.isArray(x)) {
+      return { joints: Array.isArray(x.joints) ? x.joints.slice() : [], after: Array.isArray(x.after) ? x.after.slice(0, MAX_ACTIONS) : [], speed_pct: x.speed_pct == null ? null : x.speed_pct };
+    }
+    return { joints: Array.isArray(x) ? x.slice() : [], after: [], speed_pct: null };
+  }
+  const jointsOf = s => (Array.isArray(s) ? s : (s && Array.isArray(s.joints) ? s.joints : null));
+  function validStep(s) { const j = jointsOf(s); return !!j && j.length === 7 && j.every(Number.isFinite); }
+  const actionsText = after => (after || []).map(a => (ACTIONS[a] || {}).short || a).join(' · ');
+  function motionOf() {
+    const m = (S.wp && S.wp.config && S.wp.config.motion) || {};
+    return {
+      mode: m.move_mode === 'nfs_j' ? 'nfs_j' : 'moveToPoint',
+      speed: Number.isFinite(m.speed_pct) ? m.speed_pct : 50,
+      ignore: !!(S.wp && S.wp.config && S.wp.config.hands && S.wp.config.hands.ignore_right_hand === true),
+    };
+  }
+  function configPath(obj, path) {
+    let raw;
+    try { raw = cfgPaths()[obj][path] || []; } catch (e) { raw = []; }
+    return raw.map(toStep);
+  }
+  function lockConfig() { return !!(S.status && S.status.running) || S.stopping; }
+  // 3D 视图（下面的 module 脚本）从这里读状态；状态变了就发事件
+  window.__mission = { S, PATH_ORDER, PATHS, ARM, ACTIONS };
+  function notifyTwin(reason) { window.dispatchEvent(new CustomEvent('mission:change', { detail: { reason } })); }
+
+  let toastTimer = null;
+  function toast(msg, kind = '') {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast show ' + kind;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast ' + kind; }, kind === 'err' ? 6000 : 3500);
+  }
+
+  function confirmDialog({ title, body, ok = '确定', danger = false }) {
+    return new Promise(resolve => {
+      const modal = $('#modal'), okBtn = $('#dlg-ok'), cancel = $('#dlg-cancel');
+      const prev = document.activeElement;
+      $('#dlg-title').textContent = title;
+      $('#dlg-body').innerHTML = body;
+      okBtn.textContent = ok;
+      okBtn.className = danger ? 'danger' : 'primary';
+      const done = value => {
+        modal.hidden = true;
+        document.removeEventListener('keydown', onKey, true);
+        okBtn.onclick = cancel.onclick = null;
+        if (prev && prev.focus) prev.focus();
+        resolve(value);
+      };
+      const onKey = e => {
+        if (e.key === 'Escape') { e.stopPropagation(); done(false); }
+        else if (e.key === 'Tab') {
+          e.preventDefault();
+          const ring = [okBtn, cancel, ...$('#dlg-body').querySelectorAll('input, textarea, select')];
+          (ring[(ring.indexOf(document.activeElement) + 1) % ring.length] || okBtn).focus();
+        } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') {
+          e.preventDefault(); done(true);
+        }
+      };
+      okBtn.onclick = () => done(true);
+      cancel.onclick = () => done(false);
+      document.addEventListener('keydown', onKey, true);
+      modal.hidden = false;
+      ($('#dlg-body').querySelector('input[type=text]') || okBtn).focus();
+    });
+  }
+
+  // ------------------------------------------------------------ 旧入口跳转：8931 还没有任务接口时转到 8934
+
+  async function redirectToMissionHub() {
+    if (location.port === '8934' || !/^https?:$/.test(location.protocol)) return false;
+    if (new URLSearchParams(location.search).has('nojump')) return false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const res = await fetch(API + '/health', { cache: 'no-store', signal: ctrl.signal });
+      if (res.status !== 404) return false;
+      const target = new URL(location.href);
+      target.port = '8934'; target.pathname = '/missions.html'; target.search = ''; target.hash = '';
+      const banner = $('#banner');
+      banner.hidden = false;
+      banner.className = 'banner info';
+      banner.innerHTML = `${ICON('plug', 16)}<p>这个入口（端口 ${esc(location.port)}）还没有任务接口，正在转到 <code>:8934</code>…</p>`;
+      location.replace(target.href);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // ------------------------------------------------------------ 标签页与顶栏
+
+  function showTab(name) {
+    S.tab = name;
+    document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    document.querySelectorAll('[role=tabpanel]').forEach(p => { p.hidden = p.id !== 'panel-' + name; });
+  }
+
+  function renderBadges() {
+    const b = [];
+    if (S.online === false) b.push('<span class="badge err">后端不可达</span>');
+    else if (S.online) b.push(`<span class="badge ok">后端在线${S.health && S.health.allow_motion === false ? ' · 只读' : ''}</span>`);
+    if (S.status && S.status.running) b.push(`<span class="badge ok">运行中${S.status.pid != null ? ' <b>' + S.status.pid + '</b>' : ''}</span>`);
+    if (S.wp) b.push(`<span class="badge">方案 ${esc(S.wp.set || S.set)}</span>` + (S.wp.calibrated ? '<span class="badge ok">点位已标定</span>' : '<span class="badge warn">点位未标定</span>'));
+    if (motionOf().ignore) b.push('<span class="badge warn">忽略右手</span>');
+    if (S.wp && S.wp.config && S.wp.config.skip_missing === true) b.push('<span class="badge">跳过未识别</span>');
+    $('#badges').innerHTML = b.join('') || '<span class="badge">加载中…</span>';
+  }
+
+  function renderBanner() {
+    const el = $('#banner');
+    if (S.online === false) {
+      el.hidden = false; el.className = 'banner err';
+      el.innerHTML = `${ICON('warn', 16)}<p><b>任务后端不可达。</b>${esc(S.offlineDetail)}<br>在 gm-OMEN 上启动 <code>~/anaconda3/envs/lerobot06/bin/python ~/hs_bridge/WebServer/mission_bridge.py --port 8013</code>，并保持 <code>ssh -N -R 18013:127.0.0.1:8013 gm@172.16.107.56</code> 反代。恢复后页面会自动连上。</p>`;
+      return;
+    }
+    if (S.health && S.health.allow_motion === false) {
+      el.hidden = false; el.className = 'banner';
+      el.innerHTML = `${ICON('warn', 16)}<p>任务后端以只读模式（--no-motion）启动：可以配置和演练，不能启动。</p>`;
+      return;
+    }
+    if (S.wp && !S.wp.calibrated) {
+      el.hidden = false; el.className = 'banner';
+      el.innerHTML = `${ICON('warn', 16)}<p><b>方案「${esc(S.wp.set || S.set)}」的交接点位还没有标定。</b>${S.wp.missing.length ? `还有 ${S.wp.missing.length} 条路径是空的：${esc(S.wp.missing.map(prettyMissing).join('、'))}。` : '点位已经填齐，确认无误后点「标记为已标定」。'}标定之后「一键启动」才可用；「演练」不需要点位。</p>`;
+      return;
+    }
+    el.hidden = true;
+  }
+
+  // ------------------------------------------------------------ 状态与阶段
+
+  function stateText() {
+    if (S.online === false) return { t: '后端不可达', c: 'bad' };
+    if (S.stopping) return { t: '停止中', c: 'warn' };
+    const st = S.status;
+    if (!st) return { t: '—', c: '' };
+    if (st.running) return { t: '运行中', c: 'run' };
+    if (st.state === 'ended') {
+      return { completed: { t: '已完成', c: 'run' }, stopped: { t: '已停止', c: 'warn' }, failed: { t: '失败', c: 'bad' } }[st.outcome] || { t: '已结束', c: '' };
+    }
+    return { t: '空闲', c: '' };
+  }
+
+  function renderStatus() {
+    const st = S.status || {};
+    const s = stateText();
+    const set = (id, text, cls) => { const el = $(id); el.textContent = text; el.className = 'v' + (cls ? ' ' + cls : ''); };
+    set('#st-state', s.t, s.c);
+    set('#st-stage', st.current ? stageLabel(st.current) : (st.state === 'ended' && st.outcome === 'completed' ? '全部完成' : '—'));
+    const p = st.progress;
+    set('#st-prog', p ? `${p.done} / ${p.total}` + (p.skipped ? ` · 跳过 ${p.skipped}` : '') : '—');
+    $('#st-bar').style.transform = `scaleX(${p && p.total ? p.done / p.total : 0})`;
+    const elapsed = st.running ? (st.elapsed_s || 0) : (st.ended && st.started ? st.ended - st.started : null);
+    set('#st-elapsed', elapsed == null ? '—' : fmtElapsed(elapsed));
+    set('#st-pid', st.pid != null ? String(st.pid) : '—');
+    const failed = st.state === 'ended' && st.outcome === 'failed';
+    set('#st-exit', st.exit_code == null ? (st.state === 'ended' ? '未知' : '—') : String(st.exit_code), failed ? 'bad' : '');
+    $('#log-hint').textContent = st.log_path ? st.log_path : '';
+    $('#stage-hint').textContent = p ? `${p.done} / ${p.total} 个阶段完成` : '';
+  }
+
+  function renderStages() {
+    const st = S.status || {};
+    const seen = {};
+    (st.stages || []).forEach(s => { seen[s.name] = s; });
+    const groups = { sort: [], tam: [], zlpfc: [] };
+    // 阶段清单按选中的方案算（S.wp.expected）；运行中的状态按名字叠上去
+    const expected = (S.wp && S.wp.expected) || st.expected || [];
+    expected.forEach(n => groups[n.startsWith('tam.') ? 'tam' : n.startsWith('zlpfc.') ? 'zlpfc' : 'sort'].push(n));
+    const titles = { sort: '端子与电容分拣', tam: 'TAM 交接', zlpfc: 'ZLPFC 交接' };
+    let html = '';
+    for (const g of ['sort', 'tam', 'zlpfc']) {
+      if (!groups[g].length) continue;
+      html += `<div class="group"><h2>${titles[g]}</h2><ol class="stages">` + groups[g].map(n => {
+        const s = seen[n];
+        const status = s ? s.status : 'pending';
+        const mv = /^(\w+)\.move\.(\w+)\[(\d+)\]$/.exec(n);
+        let meta = '';
+        if (mv) {
+          const joints = (s && s.target_joints_deg) || jointsOf(configPath(mv[1], mv[2])[+mv[3]]) || [];
+          meta = `<span class="arm">${ARM[PATHS[mv[2]].arm]}</span>${joints.length === 7 ? joints.map(v => (+v).toFixed(1)).join(' ') : ''}`;
+        }
+        const err = status === 'error' && st.last_error ? `<span class="er">${esc(st.last_error)}</span>` : '';
+        const why = status === 'skipped' && s && s.reason ? `<span class="why">跳过：${esc(s.reason)}</span>` : '';
+        const cls = status === 'ok' ? 'done' : status === 'running' ? 'run' : status === 'error' ? 'err' : status === 'skipped' ? 'skip' : '';
+        return `<li class="st ${cls}"><i class="mk"></i><span class="lb">${esc(stageLabel(n))}${err}${why}</span><span class="mt">${meta}</span></li>`;
+      }).join('') + '</ol></div>';
+    }
+    $('#stages').innerHTML = html || '<p class="note">阶段清单要等点位配置读出来之后才能显示。</p>';
+  }
+
+  function renderControls() {
+    const running = !!(S.status && S.status.running);
+    const reasons = [];
+    if (S.online === false) reasons.push('任务后端不可达');
+    else if (!S.health || !S.pre || !S.wp) reasons.push('正在读取配置…');
+    else {
+      if (S.health.allow_motion === false) reasons.push('后端是只读模式（--no-motion）');
+      if (!S.wp.calibrated) reasons.push(S.wp.missing.length ? `点位未标定：还有 ${S.wp.missing.length} 条路径是空的` : '点位未标定');
+      const bad = (S.pre.items || []).filter(i => !i.ok && !(running && i.key === 'running'));
+      if (bad.length) reasons.push('启动前检查未通过：' + bad.map(i => i.label).join('、'));
+    }
+    const start = $('#btn-start');
+    start.disabled = reasons.length > 0 || running || S.stopping || S.busy;
+    $('#btn-dry').disabled = S.online === false || running || S.stopping || S.busy;
+    const stop = $('#btn-stop');
+    stop.disabled = !running || S.stopping;
+    stop.innerHTML = S.stopping ? `${ICON('stop')}停止中…` : `${ICON('stop')}停止`;
+    $('#countdown').disabled = running || S.stopping;
+    const why = $('#start-why');
+    why.className = 'why' + (S.startError ? ' err' : '');
+    why.textContent = S.startError || (running
+      ? `Mission 2 正在运行（pid ${S.status.pid}）。运行中不能改点位和 Z 高度。`
+      : (reasons.length ? '「一键启动」不可用：' + reasons.join('；') : '预检通过、点位已标定。启动后机械臂会运动，请确认现场已清空并有人守在急停旁。'));
+    $('#pf-refresh').disabled = S.online === false;
+  }
+
+  function renderLog() {
+    const pre = $('#log');
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 24;
+    pre.textContent = (S.dry + S.logText) || '还没有日志。启动或演练之后，输出会出现在这里。';
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  }
+
+  async function pullLog() {
+    try {
+      const res = await getJSON(`${API}/log?offset=${S.logNext}&limit=65536`);
+      if (res.pid !== S.logPid) { S.logPid = res.pid; S.logNext = 0; S.logText = ''; }
+      if (res.size === 0) { S.logPending = false; renderLog(); return; }
+      if (res.next <= S.logNext) { S.logPending = !!(S.status && S.status.running); return; }
+      S.logText += res.text;
+      S.logNext = res.next;
+      renderLog();
+    } catch (e) { /* 日志拉取失败不打扰，下一轮再试 */ }
+  }
+
+  // ------------------------------------------------------------ 预检
+
+  function renderPreflight() {
+    const box = $('#preflight');
+    if (S.preError) {
+      box.innerHTML = `<div class="pf error"><i class="dot"></i><div><div class="lb">检查没有完成</div><div class="dt">${esc(S.preError)}</div></div></div>`;
+      return;
+    }
+    if (!S.pre) { box.innerHTML = '<div class="pf"><i class="dot"></i><div><div class="lb">正在检查…</div></div></div>'; return; }
+    box.innerHTML = S.pre.items.map(it => `<div class="pf ${it.ok ? 'ok' : 'error'}"><i class="dot"></i><div><div class="lb">${esc(it.label)}</div>${it.ok ? '' : `<div class="dt">${esc(it.detail || '')}</div>`}</div></div>`).join('');
+  }
+
+  async function refreshPreflight() {
+    try { S.pre = await getJSON(`${API}/preflight?set=${encodeURIComponent(S.set)}`); S.preError = ''; $('#cmd').textContent = (S.pre.cmd || []).join(' '); }
+    catch (err) { S.pre = null; S.preError = err.message; }
+    renderPreflight(); renderControls();
+  }
+
+  // ------------------------------------------------------------ 抓取 Z 高度
+
+  function renderZ() {
+    const box = $('#ztable');
+    const lock = lockConfig();
+    if (!S.z) {
+      box.innerHTML = S.zError
+        ? `<div class="zrow"><div><span class="nm">读取失败</span></div><span class="zbad">${esc(S.zError)}</span></div>`
+        : '<div class="zrow"><span class="nm">正在读取…</span></div>';
+      return;
+    }
+    const rows = (S.z.items || []).map(it => {
+      const key = `${it.component}|${it.state}`;
+      const range = it.z_with_current_workspace_margin_mm || [];
+      const state = it.state === 'side' ? '侧放 side' : it.state === 'upright' ? '竖放 upright' : it.state;
+      return `<div class="zrow"><div><span class="nm">${esc(it.display || it.component)}</span><span class="zstate">${esc(state)}</span></div>` +
+        `<div class="edit"><span class="cur">${esc(fmtZ(it.fixed_grasp_z_base_mm))}</span>` +
+        `<input type="number" step="0.1" data-key="${esc(key)}" aria-label="${esc(it.display || it.component)} ${esc(it.state)} 新的抓取 Z，毫米" placeholder="新值"${lock ? ' disabled' : ''}>` +
+        `<button type="button" data-z="${esc(key)}" disabled${lock ? ' disabled' : ''}>写入</button></div>` +
+        `<div class="rg">允许 ${range.length === 2 ? `${esc(range[0])} ~ ${esc(range[1])} mm` : '范围未知'}</div>` +
+        (S.zerr[key] ? `<div class="zerr" role="alert">${esc(S.zerr[key])}</div>` : '') + '</div>';
+    }).join('');
+    const errs = (S.z.errors || []).map(e => `<div class="zrow"><div><span class="nm">${esc(e.component)}</span><span class="zstate">${esc(e.state)}</span></div><span class="zbad">读取失败：${esc(e.error)}</span></div>`).join('');
+    box.innerHTML = rows + errs || '<div class="zrow"><span class="nm">没有读到任何元件</span></div>';
+  }
+
+  async function writeZ(key, btn) {
+    const it = (S.z.items || []).find(i => `${i.component}|${i.state}` === key);
+    const input = btn.closest('.zrow').querySelector('input');
+    const z = Number(input.value);
+    const old = it.fixed_grasp_z_base_mm;
+    const ok = await confirmDialog({
+      title: '写入抓取 Z？',
+      body: `<p>把 <code>${esc(it.display || it.component)}</code>（${esc(it.state)}）的抓取高度从 <code>${fmtZ(old)} mm</code> 改为 <code>${z} mm</code>（允许 ${esc((it.z_with_current_workspace_margin_mm || []).join(' ~ '))} mm）。</p><p>只改视觉工程里的抓取模板，不发送任何运动指令；下次抓取按新高度执行。</p>`,
+      ok: '写入',
+    });
+    if (!ok) return;
+    btn.disabled = true; btn.textContent = '写入中…';
+    try {
+      const res = await postJSON(`${API}/grasp-z`, { component: it.component, state: it.state, z, confirm: true });
+      S.z = res.table;
+      delete S.zerr[key];
+      input.value = '';
+      toast(`抓取 Z 已更新：${fmtZ(res.result.old_z_mm)} → ${fmtZ(res.result.new_z_mm)} mm（改了 ${res.result.files.length} 个文件）`, 'ok');
+    } catch (err) {
+      S.zerr[key] = String(err.message || err);
+      toast('写入被拒绝：' + S.zerr[key], 'err');
+    }
+    renderZ();
+  }
+
+  // ------------------------------------------------------------ 交接点位
+
+  function loadEditor() {
+    S.ed.rows = JSON.parse(JSON.stringify(configPath(S.ed.object, S.ed.path)));
+    S.ed.sel = 0; S.ed.dirty = false;
+    renderEditor();
+    notifyTwin('config');
+  }
+
+  // 覆盖按钮：方向固定 TAM → ZLPFC，用已保存的 TAM 路径；编辑器里有未保存的改动时先保存
+  function updateCopyButton() {
+    const srcPts = (S.wp && cfgPaths().tam || {})[S.ed.path] || [];
+    const b = $('#wp-copy');
+    b.disabled = lockConfig() || S.busy || !srcPts.length || S.ed.dirty;
+    $('#wp-copy-label').textContent = S.ed.object === 'tam' ? '把这条路径复制给 ZLPFC（覆盖）' : '用 TAM 的这条路径覆盖';
+    b.title = !srcPts.length ? 'TAM 的这条路径还没有点' : S.ed.dirty ? '有未保存的改动，先保存再覆盖' : '';
+  }
+
+  function renderPathOptions() {
+    const obj = cfgPaths()[S.ed.object] || {};
+    // 起始位路径排在最前；两个物体下都有（ZLPFC 那份是自动填的副本，执行只用 TAM 的）
+    $('#wp-path').innerHTML = [START_PATH, ...PATH_ORDER].map(p => `<option value="${p}"${p === S.ed.path ? ' selected' : ''}>${PATHS[p].label}（${ARM[PATHS[p].arm]}）· ${(obj[p] || []).length} 点</option>`).join('');
+  }
+
+  function renderEditor() {
+    renderPathOptions();
+    const p = PATHS[S.ed.path];
+    const lock = lockConfig();
+    $('#wp-object').disabled = lock;
+    $('#wp-path').disabled = lock;
+    $('#wp-meta').textContent = `${ARM[p.arm]} · ${S.ed.rows.length} 个点 · ${p.hint}`;
+    $('#wp-rows').innerHTML = S.ed.rows.map((r, i) =>
+      `<tr class="${i === S.ed.sel ? 'sel' : ''}" data-i="${i}"><td class="idx"${r.after && r.after.length ? ` title="到位后：${esc(actionsText(r.after))}"` : ''}>${i + 1}${r.after && r.after.length ? '<i class="amark"></i>' : ''}</td>` +
+      (r.joints || []).map((v, j) => `<td><input type="number" step="0.1" value="${Number.isFinite(v) ? v : ''}" data-j="${j}" aria-label="第 ${i + 1} 个点 J${j + 1}"${Number.isFinite(v) ? '' : ' class="bad"'}${lock ? ' disabled' : ''}></td>`).join('') +
+      '</tr>').join('') ||
+      '<tr><td class="idx" colspan="8" style="text-align:left;color:var(--fg3);padding:6px 4px;cursor:default">这条路径还没有点。点「读取当前关节角」填入，或手动输入。</td></tr>';
+    const valid = S.ed.rows.length > 0 && S.ed.rows.every(validStep);
+    renderActionEditor(lock);
+    $('#wp-add').disabled = lock;
+    $('#wp-del').disabled = lock || !S.ed.rows.length;
+    $('#wp-read').disabled = lock || S.reading;
+    // 覆盖按钮：选 TAM 时把这条路径复制给 ZLPFC；选 ZLPFC 时用 TAM 的同名路径覆盖
+    updateCopyButton();
+    $('#wp-read').innerHTML = S.reading ? `${ICON('cross')}读取中…` : `${ICON('cross')}读取当前关节角`;
+    $('#wp-save').disabled = lock || !S.ed.dirty || !valid || S.busy;
+    $('#wp-calibrate').disabled = lock || S.busy || !S.wp || S.wp.calibrated || S.wp.missing.length > 0;
+    const c = $('#calib');
+    if (S.wp && S.wp.calibrated) {
+      c.className = 'calib ok';
+      c.lastElementChild.innerHTML = '点位已标定，可以启动。<span class="miss">保存任何改动都会回到未标定，需要重新确认。</span>';
+    } else if (S.wp) {
+      c.className = 'calib';
+      c.lastElementChild.innerHTML = S.wp.missing.length
+        ? `点位未标定。<span class="miss">还差：${esc(S.wp.missing.map(prettyMissing).join('、'))}</span>`
+        : '点位填齐了，但还没有标定。确认真机上验证过之后点「标记为已标定」。';
+    }
+  }
+
+  // 选中点到位后的动作：三个槽位按顺序执行，全是「无」就是没有动作
+  function renderActionEditor(lock) {
+    const step = S.ed.rows[S.ed.sel];
+    $('#actedit').hidden = !step;
+    if (!step) return;
+    $('#ae-title').textContent = `第 ${S.ed.sel + 1} 点到位后依次执行`;
+    const after = step.after || [];
+    $('#ae-slots').innerHTML = Array.from({ length: MAX_ACTIONS }, (_, k) =>
+      `<label>动作 ${k + 1}<select data-k="${k}" aria-label="到位后动作 ${k + 1}"${lock ? ' disabled' : ''}><option value="">无</option>` +
+      ACTION_ORDER.map(a => `<option value="${a}"${after[k] === a ? ' selected' : ''}>${ACTIONS[a].label}</option>`).join('') +
+      '</select></label>').join('');
+  }
+
+  async function guardDirty() {
+    if (!S.ed.dirty) return true;
+    return confirmDialog({ title: '放弃未保存的改动？', body: '<p>当前路径的关节角或到位后的动作改过，还没有保存。</p>', ok: '放弃改动', danger: true });
+  }
+
+  async function readJoints() {
+    if (lockConfig() || S.reading) return;
+    const arm = PATHS[S.ed.path].arm;
+    if (!S.ed.rows.length) { S.ed.rows.push({ joints: Array(7).fill(0), after: [], speed_pct: null }); S.ed.sel = 0; S.ed.dirty = true; }
+    S.reading = true; renderEditor();
+    $('#pose-hint').textContent = `正在读取${ARM[arm]}关节角（只读，不发任何指令）…`;
+    try {
+      const pose = await getJSON(`${API}/pose?arm=${arm}&set=${encodeURIComponent(S.set)}`);
+      if (!S.ed.rows[S.ed.sel]) S.ed.sel = 0;
+      S.ed.rows[S.ed.sel].joints = pose.joints_deg.slice(0, 7).map(v => Math.round(v * 1000) / 1000);
+      S.ed.dirty = true;
+      $('#pose-hint').textContent = `已填入第 ${S.ed.sel + 1} 个点（${ARM[arm]}）。TCP x,y,z rz,ry,rx：${pose.tcp_xyz_rz_ry_rx_mm_deg.map(v => (+v).toFixed(2)).join(', ')} · 使能 ${JSON.stringify(pose.enabled)} · sysState ${JSON.stringify(pose.sys_state)}`;
+    } catch (err) {
+      $('#pose-hint').textContent = `读取失败：${err.message}`;
+      toast('读取关节角失败：' + err.message, 'err');
+    }
+    S.reading = false;
+    renderEditor();
+  }
+
+  async function saveWaypoints() {
+    if (lockConfig() || !S.ed.dirty || S.busy) return;
+    S.busy = true; $('#wp-error').textContent = ''; renderEditor();
+    try {
+      S.wp = await postJSON(`${API}/waypoints`, { set: S.set, objects: { [S.ed.object]: { [S.ed.path]: S.ed.rows } } });
+      S.ed.dirty = false;
+      const filled = (S.wp.auto_filled || []).length;
+      toast(`点位和动作已保存。${filled ? `ZLPFC 有 ${filled} 条同名路径原来是空的，已自动填入相同的点。` : ''}${S.wp.calibrated ? '' : '改动之后要重新「标记为已标定」才能启动。'}`, S.wp.calibrated ? 'ok' : '');
+    } catch (err) {
+      $('#wp-error').textContent = '保存失败：' + err.message;
+    }
+    S.busy = false;
+    loadEditor(); renderBadges(); renderBanner(); renderStages(); renderControls();
+    refreshPreflight();
+  }
+
+  async function copyPathBetweenObjects() {
+    if (lockConfig() || S.busy) return;
+    if (S.ed.dirty) return;
+    const from = 'tam', target = 'zlpfc';   // 用已保存的 TAM 路径盖 ZLPFC 的同名路径
+    const srcPts = (cfgPaths()[from] || {})[S.ed.path] || [];
+    if (!srcPts.length) return;
+    const label = PATHS[S.ed.path].label;
+    const ok = await confirmDialog({
+      title: '覆盖点位？',
+      body: `<p>把 <code>${OBJECTS[from].toUpperCase()}</code> 的「${label}」（${srcPts.length} 个点）原样复制给 <code>${OBJECTS[target].toUpperCase()}</code>，替换它现在的 ${((cfgPaths()[target] || {})[S.ed.path] || []).length} 个点；每个点到位后的动作也一起复制。</p><p>保存后会回到未标定，需要重新确认。</p>`,
+      ok: '覆盖', danger: true,
+    });
+    if (!ok) return;
+    S.busy = true; $('#wp-error').textContent = ''; renderEditor();
+    try {
+      S.wp = await postJSON(`${API}/waypoints`, { set: S.set, objects: { [target]: { [S.ed.path]: configPath(from, S.ed.path) } } });
+      toast(`已覆盖：${OBJECTS[target].toUpperCase()} 的「${label}」现在和 ${OBJECTS[from].toUpperCase()} 一样。`, 'ok');
+    } catch (err) {
+      $('#wp-error').textContent = '覆盖失败：' + err.message;
+    }
+    S.busy = false;
+    loadEditor(); renderBadges(); renderBanner(); renderStages(); renderControls(); refreshPreflight();
+  }
+
+  async function calibrate() {
+    if (lockConfig() || S.busy || !S.wp || S.wp.calibrated || S.wp.missing.length) return;
+    const total = PATH_ORDER.length * Object.keys(cfgPaths()).length;
+    const ok = await confirmDialog({
+      title: '标记为已标定？',
+      body: `<p>确认方案 <code>${esc(S.set)}</code> 的 ${total} 条路径（点位和到位后的动作）都已经在真机上逐个验证过。</p><p>标记之后「一键启动」才可用。</p>`,
+      ok: '确认已标定',
+    });
+    if (!ok) return;
+    S.busy = true; $('#wp-error').textContent = ''; renderEditor();
+    try {
+      S.wp = await postJSON(`${API}/waypoints/calibrate`, { set: S.set, calibrated: true, confirm: true });
+      toast('已标记为已标定，可以启动了。', 'ok');
+    } catch (err) {
+      $('#wp-error').textContent = '没有标记：' + err.message;
+    }
+    S.busy = false;
+    renderEditor(); renderBadges(); renderBanner(); renderControls(); refreshPreflight();
+  }
+
+  // ------------------------------------------------------------ 点位方案：切换 / 另存为 / 删除
+
+  function renderSets() {
+    const items = S.sets || [];
+    $('#wp-set').innerHTML = items.map(i =>
+      `<option value="${esc(i.name)}"${i.name === S.set ? ' selected' : ''}>${esc(i.name)}${i.name === 'default' ? '（默认）' : ''}` +
+      `${i.exists === false ? ' · 不存在' : i.error ? ' · 读不出' : i.calibrated ? ' · 已标定' : i.complete ? ' · 未标定' : ' · 未填齐'}</option>`).join('') ||
+      `<option value="${esc(S.set)}">${esc(S.set)}</option>`;
+    $('#wp-set').disabled = lockConfig() || S.busy || !S.wp;
+    $('#set-del').disabled = lockConfig() || S.busy || S.set === 'default' || !S.wp;
+    $('#set-save-as').disabled = lockConfig() || S.busy || !S.wp;
+  }
+
+  function rememberSet(name) {
+    try { localStorage.setItem('mission2.set', name); } catch (e) { /* 隐私模式等，记不住就算了 */ }
+  }
+
+  async function switchSet(next) {
+    if (next === S.set || S.busy) return next === S.set;
+    if (!await guardDirty()) return false;
+    // 读新方案期间锁住保存 / 覆盖 / 标定 / 启动：这时页面上还是旧方案的数据，不能让它们按新方案的名字发出去
+    S.busy = true; renderControls(); renderSets(); renderMotion(); renderEditor();
+    S.set = next;
+    rememberSet(next);
+    try {
+      await refreshWaypoints();
+      await refreshPreflight();
+    } finally {
+      S.busy = false;
+    }
+    renderSets(); renderMotion(); renderEditor(); renderControls();
+    return true;
+  }
+
+  async function saveSetAs() {
+    if (lockConfig() || S.busy || !S.wp) return;
+    if (S.ed.dirty) { toast('表格里还有没保存的改动，先保存再另存为。', 'err'); return; }
+    const source = S.set;
+    const ok = await confirmDialog({
+      title: '另存为新方案？',
+      body: `<p>把当前方案 <code>${esc(source)}</code> 整份复制成一个新方案（点位、动作、轨迹设置）。新方案回到未标定，确认无误后要重新「标记为已标定」。</p><p><label for="dlg-input">新方案名</label><input id="dlg-input" type="text" maxlength="32" value="" placeholder="字母、数字、下划线、短横线，例如 bench_b" autocomplete="off"></p>`,
+      ok: '另存为',
+    });
+    if (!ok) return;
+    const name = (($('#dlg-input') || {}).value || '').trim();
+    if (!SET_NAME_RE.test(name)) { toast('方案名只能是字母、数字、下划线、短横线，以字母或数字开头，最长 32 个字符', 'err'); return; }
+    S.busy = true; renderSets(); renderControls();
+    try {
+      const res = await postJSON(`${API}/waypoints/sets`, { action: 'create', name, source });
+      S.sets = res.items || S.sets; S.set = name; rememberSet(name);
+      S.wp = res; S.motion = { ...motionOf(), dirty: false };
+      toast(`已新建方案 ${name}（复制自 ${source}），现在是未标定。`, 'ok');
+      renderSets(); loadEditor(); renderMotion(); renderBadges(); renderBanner(); renderStages(); renderControls();
+      refreshPreflight();
+    } catch (err) {
+      toast('新建方案失败：' + err.message, 'err');
+    }
+    S.busy = false; renderSets(); renderControls();
+  }
+
+  async function deleteSet() {
+    if (lockConfig() || S.busy || S.set === 'default' || !S.wp) return;
+    if (!await guardDirty()) return;
+    const name = S.set;
+    const ok = await confirmDialog({
+      title: `删除方案 ${name}？`,
+      body: `<p>删除 <code>${esc(name)}</code>。文件会挪到 <code>mission2/backups/sets_removed_*</code> 下，需要时可以找回。默认方案不能删。</p>`,
+      ok: '删除', danger: true,
+    });
+    if (!ok) return;
+    S.busy = true; renderSets(); renderControls();
+    try {
+      const res = await postJSON(`${API}/waypoints/sets`, { action: 'delete', name, confirm: true });
+      S.sets = res.items || S.sets; S.set = 'default'; rememberSet('default');
+      toast(`已删除方案 ${name}，切回默认方案。`, 'ok');
+      await refreshWaypoints();
+      refreshPreflight();
+    } catch (err) {
+      toast('删除失败：' + err.message, 'err');
+    }
+    S.busy = false; renderSets(); renderControls();
+  }
+
+  // ------------------------------------------------------------ 轨迹设置：运动方式与速度
+
+  function renderMotion() {
+    const m = S.motion.dirty ? S.motion : motionOf();
+    $('#motion-mode').value = m.mode;
+    $('#motion-speed').value = m.speed;
+    $('#motion-speed-out').textContent = m.speed + '%';
+    $('#motion-ignore-right').checked = !!m.ignore;
+    $('#motion-ignore-note').classList.toggle('show', !!m.ignore);
+    const lock = lockConfig();
+    $('#motion-mode').disabled = lock || S.busy || !S.wp;
+    $('#motion-speed').disabled = lock || S.busy || !S.wp || m.mode !== 'nfs_j';
+    $('#motion-ignore-right').disabled = lock || S.busy || !S.wp;
+    $('#motion-note').textContent = m.mode === 'nfs_j'
+      ? 'J 指令的 VEL 是百分比（手册建议第一次测试不超过 20%）。这个模式真机上还没验证过：先用 verify_j_move.py 做 2° 的小角度测试，通过了再拿它跑任务。'
+      : 'moveToPoint 指令里没有速度参数，臂按控制器配置的速度走。要调速就换成 J 指令模式（需要现场验证）。';
+    $('#motion-save').disabled = lock || S.busy || !S.wp || !S.motion.dirty;
+  }
+
+  function motionChanged() {
+    if (lockConfig()) return;
+    S.motion = { mode: $('#motion-mode').value, speed: Number($('#motion-speed').value), ignore: $('#motion-ignore-right').checked, dirty: true };
+    renderMotion();
+  }
+
+  async function saveMotion() {
+    if (lockConfig() || S.busy || !S.motion.dirty) return;
+    S.busy = true; $('#motion-error').textContent = ''; renderMotion();
+    try {
+      // motion 和 hands 一起发：没变的那部分后端不会算作改动
+      S.wp = await postJSON(`${API}/waypoints`, {
+        set: S.set,
+        motion: { move_mode: S.motion.mode, speed_pct: S.motion.speed },
+        hands: { ignore_right_hand: S.motion.ignore },
+      });
+      S.motion = { ...motionOf(), dirty: false };
+      toast(S.wp.calibrated ? '轨迹设置已保存。' : '轨迹设置已保存。改动之后要重新「标记为已标定」才能启动。', S.wp.calibrated ? 'ok' : '');
+    } catch (err) {
+      $('#motion-error').textContent = '保存失败：' + err.message;
+    }
+    S.busy = false;
+    renderMotion(); renderBadges(); renderBanner(); renderControls(); refreshPreflight();
+  }
+
+  // ------------------------------------------------------------ 启动 / 演练 / 停止
+
+  async function startMission() {
+    if ($('#btn-start').disabled) return;
+    const cd = Number($('#countdown').value);
+    const ok = await confirmDialog({
+      title: '启动 Mission 2？',
+      body: `<p>用点位方案 <code>${esc(S.set)}</code>。倒计时 <code>${cd} 秒</code>后开始：3 个端子放到蓝色区域，3 个电容放到橙色区域；然后 TAM、ZLPFC 依次由左臂识别抓取、抬到交接点，右灵巧手接住后放到绿色区域。</p><p>${motionOf().mode === 'nfs_j' ? `点位运动用 J 指令，VEL <code>${motionOf().speed}%</code>。` : ''}<b>机械臂会运动。</b>请确认现场已清空，并且有人守在急停旁。</p>${motionOf().ignore ? '<p class="dlg-warn"><b>右手按配置忽略：</b>右手的开合不执行，左夹爪会在没有确认右手夹住的情况下打开，物体会在交接点掉落。</p>' : ''}`,
+      ok: '启动',
+    });
+    if (!ok) return;
+    S.startError = '';
+    const start = $('#btn-start');
+    start.disabled = true;
+    start.innerHTML = `${ICON('play')}启动中…`;
+    try {
+      const res = await postJSON(`${API}/start`, { mission: 'mission2', confirm: true, countdown_s: cd, set: S.set });
+      toast(`Mission 2 已启动（pid ${res.pid}），${cd} 秒倒计时后开始。`, 'ok');
+      S.logNext = 0; S.logPid = null; S.logText = ''; S.dry = ''; S.logPending = true;
+      renderZ(); renderEditor();
+    } catch (err) {
+      S.startError = '启动被拒绝：' + err.message;
+      toast(S.startError, 'err');
+    }
+    start.innerHTML = `${ICON('play')}一键启动`;
+    renderControls();
+    clearTimeout(S.timer);
+    await tick();
+  }
+
+  async function dryRun() {
+    const dry = $('#btn-dry');
+    if (dry.disabled) return;
+    dry.disabled = true;
+    dry.innerHTML = `${ICON('dry')}演练中…`;
+    try {
+      notifyTwin('dryrun');
+      const res = await postJSON(`${API}/dry-run`, { set: S.set });
+      S.dry = `===== 演练（方案 ${res.set || S.set}，退出码 ${res.returncode}） =====\n${(res.output || '').trim()}\n`;
+      S.logNext = 0; S.logPid = null; S.logText = ''; S.logPending = false;
+      renderLog();
+      toast(res.returncode === 0 ? '演练通过：配置结构完整，没有连接硬件。' : '演练未通过：退出码 ' + res.returncode, res.returncode === 0 ? 'ok' : 'err');
+    } catch (err) {
+      toast('演练失败：' + err.message, 'err');
+    }
+    dry.innerHTML = `${ICON('dry')}演练`;
+    renderControls();
+  }
+
+  async function stopMission() {
+    if ($('#btn-stop').disabled) return;
+    const ok = await confirmDialog({
+      title: '停止 Mission 2？',
+      body: '<p>先发中断信号，让正在跑的视觉脚本自己收尾（最多 20 秒）；不退再强制结束。</p><p>不会自动松开夹爪或下使能。</p>',
+      ok: '停止',
+      danger: true,
+    });
+    if (!ok) return;
+    S.stopping = true;
+    renderControls(); renderStatus();
+    try {
+      const res = await postJSON(`${API}/stop`, { confirm: true });
+      const child = res.vision_child && res.vision_child.was_alive ? '，并结束了视觉子进程' : '';
+      toast(`已停止。发送了 ${res.signals.join(' → ') || '（进程已自行退出）'}${child}。`, res.stopped ? 'ok' : 'err');
+    } catch (err) {
+      toast('停止失败：' + err.message, 'err');
+    }
+    S.stopping = false;
+    renderControls();
+    clearTimeout(S.timer);
+    await tick();
+  }
+
+  // ------------------------------------------------------------ 轮询
+
+  function nextDelay() {
+    if (S.online === false) return Math.min(1500 * Math.pow(2, S.offlineTicks), 15000);
+    return S.status && S.status.running ? 1500 : 5000;
+  }
+  function schedule(ms) { clearTimeout(S.timer); S.timer = setTimeout(tick, ms); }
+
+  async function tick() {
+    if (document.hidden) { schedule(1500); return; }
+    try {
+      const [status, health] = await Promise.all([getJSON(`${API}/status`), getJSON(`${API}/health`)]);
+      const wasOffline = S.online === false;
+      const wasLocked = lockConfig();
+      S.status = status; S.health = health; S.online = true; S.offlineTicks = 0; S.offlineDetail = '';
+      if (S.stopping && !status.running) S.stopping = false;
+      // 运行开始/结束的瞬间重绘配置区：输入框的 disabled 只在重绘时更新
+      if (lockConfig() !== wasLocked) { renderZ(); renderEditor(); renderMotion(); renderSets(); }
+      renderStatus(); renderBadges(); renderBanner(); renderControls(); renderStages();
+      if (status.running || S.logPending) await pullLog();
+      if (wasOffline) { await Promise.all([refreshWaypoints(), refreshZ(), refreshPreflight()]); }
+    } catch (err) {
+      S.online = false;
+      S.offlineDetail = err.message ? `（${err.message}）` : '';
+      S.offlineTicks++;
+      renderStatus(); renderBadges(); renderBanner(); renderControls();
+    }
+    schedule(nextDelay());
+  }
+
+  async function refreshWaypoints() {
+    let sets = null;
+    try { sets = await getJSON(`${API}/waypoints/sets`); } catch (err) { /* 旧后端没有这个接口：只有默认方案 */ }
+    if (sets && Array.isArray(sets.items)) S.sets = sets.items;
+    if (S.sets.length && !S.sets.some(i => i.name === S.set)) S.set = 'default';   // 选中的方案被删了
+    try { S.wp = await getJSON(`${API}/waypoints?set=${encodeURIComponent(S.set)}`); } catch (err) { S.wp = null; }
+    if (S.wp && !S.wp.set) S.wp.set = S.set;
+    S.motion = { ...motionOf(), dirty: false };
+    renderSets(); loadEditor(); renderMotion(); renderBadges(); renderBanner(); renderStages(); renderControls();
+  }
+  async function refreshZ() {
+    try { S.z = await getJSON(`${API}/grasp-z`); S.zError = ''; } catch (err) { S.z = null; S.zError = err.message; }
+    renderZ();
+  }
+
+  // ------------------------------------------------------------ 事件绑定与启动
+
+  function bind() {
+    document.querySelectorAll('[role=tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.goto)));
+    $('#pf-refresh').addEventListener('click', refreshPreflight);
+    $('#btn-start').addEventListener('click', startMission);
+    $('#btn-dry').addEventListener('click', dryRun);
+    $('#btn-stop').addEventListener('click', stopMission);
+
+    $('#ztable').addEventListener('input', e => {
+      if (!e.target.matches('input[data-key]')) return;
+      const row = e.target.closest('.zrow');
+      const btn = row.querySelector('button');
+      const cur = Number(row.querySelector('.cur').textContent);
+      const v = Number(e.target.value);
+      btn.disabled = lockConfig() || e.target.value === '' || !Number.isFinite(v) || v === cur;
+      const err = row.querySelector('.zerr');
+      if (err) err.remove();
+    });
+    $('#ztable').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-z]');
+      if (btn && !btn.disabled) writeZ(btn.dataset.z, btn);
+    });
+
+    $('#wp-object').addEventListener('change', async e => {
+      const next = e.target.value;
+      if (!await guardDirty()) { e.target.value = S.ed.object; return; }
+      S.ed.object = next;
+      loadEditor();
+    });
+    $('#wp-path').addEventListener('change', async e => {
+      const next = e.target.value;
+      if (!await guardDirty()) { e.target.value = S.ed.path; return; }
+      S.ed.path = next;
+      loadEditor();
+    });
+    $('#wp-rows').addEventListener('click', e => {
+      const tr = e.target.closest('tr[data-i]');
+      if (!tr) return;
+      S.ed.sel = +tr.dataset.i;
+      $('#wp-rows').querySelectorAll('tr').forEach(r => r.classList.toggle('sel', r === tr));
+      renderActionEditor(lockConfig());   // 换了选中的点，下方的动作编辑器要跟着换
+      notifyTwin('select');
+    });
+    $('#wp-rows').addEventListener('input', e => {
+      const input = e.target.closest('input[data-j]');
+      if (!input) return;
+      const tr = input.closest('tr');
+      const row = S.ed.rows[+tr.dataset.i];
+      row.joints[+input.dataset.j] = input.value === '' ? NaN : Number(input.value);
+      S.ed.dirty = true;
+      const valid = S.ed.rows.length > 0 && S.ed.rows.every(validStep);
+      $('#wp-save').disabled = lockConfig() || !valid || S.busy;
+      updateCopyButton();
+      notifyTwin('edit');
+    });
+    $('#wp-rows').addEventListener('focusout', e => {
+      const input = e.target.closest('input[data-j]');
+      if (input) input.classList.toggle('bad', !Number.isFinite(Number(input.value)) || input.value === '');
+    });
+    $('#wp-read').addEventListener('click', readJoints);
+    $('#wp-add').addEventListener('click', () => {
+      if (lockConfig()) return;
+      const base = S.ed.rows[S.ed.sel];
+      const joints = base && base.joints ? base.joints.map(v => (Number.isFinite(v) ? v : 0)) : Array(7).fill(0);
+      S.ed.rows.splice(S.ed.sel + 1, 0, { joints, after: [], speed_pct: null });   // 新点不带动作
+      S.ed.sel += 1; S.ed.dirty = true;
+      renderEditor();
+    });
+    $('#wp-del').addEventListener('click', async () => {
+      if (lockConfig() || !S.ed.rows.length) return;
+      const ok = await confirmDialog({ title: `删除第 ${S.ed.sel + 1} 个点？`, body: '<p>删除后这条路径少一个点；保存之后才生效。</p>', ok: '删除', danger: true });
+      if (!ok) return;
+      S.ed.rows.splice(S.ed.sel, 1);
+      S.ed.sel = Math.min(S.ed.sel, S.ed.rows.length - 1);
+      if (S.ed.sel < 0) S.ed.sel = 0;
+      S.ed.dirty = true;
+      renderEditor();
+    });
+    $('#wp-save').addEventListener('click', saveWaypoints);
+    $('#wp-copy').addEventListener('click', copyPathBetweenObjects);
+    $('#wp-calibrate').addEventListener('click', calibrate);
+    $('#ae-slots').addEventListener('change', e => {
+      if (!e.target.matches('select[data-k]') || lockConfig()) return;
+      const step = S.ed.rows[S.ed.sel];
+      if (!step) return;
+      step.after = [...$('#ae-slots').querySelectorAll('select[data-k]')].map(s => s.value).filter(Boolean);
+      S.ed.dirty = true;
+      // 只更新点号旁的标记，不整表重绘（否则下拉框会丢焦点）
+      const idx = $('#wp-rows').querySelector(`tr[data-i="${S.ed.sel}"] td.idx`);
+      if (idx) {
+        idx.innerHTML = `${S.ed.sel + 1}${step.after.length ? '<i class="amark"></i>' : ''}`;
+        idx.title = step.after.length ? '到位后：' + actionsText(step.after) : '';
+      }
+      $('#wp-save').disabled = !S.ed.rows.every(validStep) || S.busy;
+      updateCopyButton();
+      notifyTwin('edit');
+    });
+    $('#wp-set').addEventListener('change', async e => { if (!await switchSet(e.target.value)) e.target.value = S.set; });
+    $('#set-save-as').addEventListener('click', saveSetAs);
+    $('#set-del').addEventListener('click', deleteSet);
+    $('#motion-mode').addEventListener('change', motionChanged);
+    $('#motion-speed').addEventListener('input', motionChanged);
+    $('#motion-ignore-right').addEventListener('change', motionChanged);
+    $('#motion-save').addEventListener('click', saveMotion);
+
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(S.timer); tick(); } });
+  }
+
+  async function boot() {
+    bind();
+    showTab('mission2');
+    renderStatus(); renderControls(); renderStages(); renderLog();
+    if (await redirectToMissionHub()) return;
+    try { const saved = localStorage.getItem('mission2.set'); if (saved) S.set = saved; } catch (e) { /* 读不到就用默认方案 */ }
+    await Promise.all([refreshWaypoints(), refreshZ(), refreshPreflight()]);
+    await tick();
+  }
+
+  boot();
+})();
+</script>
+<!-- ---------------------------------------------------------------- 3D 视图（URDF 孪生 + 轨迹） -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/twin/three/three.module.js",
+    "three/addons/": "/twin/three/addons/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { createTwin } from '/twin/urdf_twin.js';
+
+// 只读视图：只 GET /api/robot/state，不发任何指令。
+// 三种状态：
+//   live    跟随状态桥的实时关节角（默认）
+//   preview 编辑器里选中某个点时，对应那条臂摆到该点的关节角
+//   anim    点「演练」时按 TAM → ZLPFC 的顺序把各条路径放一遍（关节空间线性插值）
+const D2R = Math.PI / 180;
+const TIP_LINK = { left: 'gripper_tip', right: 'rh_hand_base_link' };
+const COLOR = { tam: 0x4f9cf9, zlpfc: 0x39d0a3, sel: 0xf2b544 };
+const M = () => window.__mission || {};
+const $ = (sel) => document.querySelector(sel);
+const armOf = (path) => (M().PATHS && M().PATHS[path] && M().PATHS[path].arm) || 'left';
+const pathLabel = (path) => (M().PATHS && M().PATHS[path] && M().PATHS[path].label) || path;
+
+const stage = $('#twin3d');
+const srcBadge = $('#twin3d-src');
+const noteBadge = $('#twin3d-note');
+const loading = $('#twin3d-loading');
+const bar = $('#twin3d-bar');
+const loadtxt = $('#twin3d-loadtxt');
+const failed = $('#twin3d-failed');
+const failtxt = $('#twin3d-failtxt');
+const legend = $('#twin3d-legend');
+const hint = $('#twin3d-hint');
+const liveBtn = $('#twin3d-live');
+const trajBtn = $('#twin3d-traj');
+const viewBtn = $('#twin3d-view');
+
+let twin = null;
+let fk = null;                         // fk(arm, jointsDeg) → 末端在该臂基座坐标系里的位置（米）
+let trajGroup = null;                  // 已保存的轨迹
+let selGroup = null;                   // 正在编辑的路径
+let runGroup = null;                   // 真跑时当前阶段的路径
+let ghost = null;                      // 动画里的末端光点
+let mode = 'live';
+let liveState = null;
+let liveOk = false;
+let liveError = '';
+let fails = 0;
+let anim = null;
+let pollTimer = null;
+let runKey = '';
+const hold = { left: null, right: null };
+
+// ------------------------------------------------------------ 正运动学：按 URDF 的关节原点/轴算末端位置
+function buildFk(spec) {
+  const byChild = new Map();
+  for (const j of spec.joints) byChild.set(j.child, j);
+  const one = new THREE.Vector3(1, 1, 1);
+  const linkPosition = (link, q) => {
+    const chain = [];
+    for (let l = link; byChild.has(l); l = byChild.get(l).parent) chain.push(byChild.get(l));
+    chain.reverse();
+    const T = new THREE.Matrix4();
+    for (const j of chain) {
+      T.multiply(new THREE.Matrix4().compose(j.pos, j.quat, one));
+      if (j.type === 'revolute' || j.type === 'continuous') {
+        T.multiply(new THREE.Matrix4().makeRotationAxis(j.axis, q.get(j.name) || 0));
+      }
+    }
+    return new THREE.Vector3().setFromMatrixPosition(T);
+  };
+  return (arm, jointsDeg) => {
+    const q = new Map();
+    const suf = arm === 'left' ? '_L' : '_R';
+    for (let i = 0; i < 7; i++) q.set(`J${i + 1}${suf}`, (Number(jointsDeg[i]) || 0) * D2R);
+    return linkPosition(TIP_LINK[arm], q);
+  };
+}
+
+// 点位是对象写法 {joints, after, speed_pct}；也兼容旧的 7 轴数组
+const jointsOf = (r) => (Array.isArray(r) ? r : (r && Array.isArray(r.joints) ? r.joints : null));
+const validRow = (r) => { const j = jointsOf(r); return !!j && j.length === 7 && j.every(Number.isFinite); };
+const validPts = (pts) => Array.isArray(pts) && pts.length > 0 && pts.every(validRow);
+
+// 关节空间线性插值采样：MOVEJ 在关节空间走，相邻两点之间按关节匀速近似
+function samples(points, per = 24) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    for (let k = 0; k < per; k++) {
+      const t = k / per;
+      out.push(a.map((v, j) => v + (b[j] - v) * t));
+    }
+  }
+  out.push(points[points.length - 1].slice());
+  return out;
+}
+
+function sphere(pos, color, r, opacity = 1) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }));
+  m.position.copy(pos);
+  return m;
+}
+
+function disposeGroup(g) {
+  if (!g) return;
+  twin.remove(g);
+  g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+}
+
+function pathLine(arm, pts, color, dashed) {
+  const geo = new THREE.BufferGeometry().setFromPoints(samples(pts.map(jointsOf)).map((j) => fk(arm, j)));
+  if (dashed) {
+    const line = new THREE.Line(geo, new THREE.LineDashedMaterial({ color, dashSize: 0.025, gapSize: 0.018, transparent: true, opacity: 0.9 }));
+    line.computeLineDistances();
+    return line;
+  }
+  return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+}
+
+function tube(arm, pts, color, radius) {
+  const curve = new THREE.CatmullRomCurve3(samples(pts.map(jointsOf)).map((j) => fk(arm, j)));
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, 96, radius, 8), new THREE.MeshBasicMaterial({ color }));
+}
+
+// ------------------------------------------------------------ 已保存的轨迹：TAM 实线，ZLPFC 虚线
+function rebuildTrajectories() {
+  if (!trajGroup) return;
+  disposeGroup(trajGroup);
+  trajGroup = new THREE.Group();
+  const cfg = (M().S && M().S.wp && M().S.wp.config && M().S.wp.config.objects) || {};
+  for (const obj of ['tam', 'zlpfc']) {
+    for (const path of M().PATH_ORDER || []) {
+      const pts = cfg[obj] && cfg[obj][path];
+      if (!validPts(pts)) continue;
+      const arm = armOf(path);
+      // 两套点位常常重合：ZLPFC 画成半透明外圈，TAM 实心点在中间，两者都能看见
+      pts.forEach((p) => trajGroup.add(sphere(fk(arm, jointsOf(p)), COLOR[obj], obj === 'zlpfc' ? 0.016 : 0.011, obj === 'zlpfc' ? 0.45 : 1)));
+      if (pts.length >= 2) trajGroup.add(pathLine(arm, pts, COLOR[obj], obj === 'zlpfc'));
+    }
+  }
+  trajGroup.visible = trajOn();
+  twin.add(trajGroup);
+}
+
+// ------------------------------------------------------------ 正在编辑的路径（含未保存的改动）
+function rebuildHighlight() {
+  if (!selGroup) return;
+  disposeGroup(selGroup);
+  selGroup = new THREE.Group();
+  const ed = (M().S && M().S.ed) || {};
+  const rows = ed.rows;
+  const arm = armOf(ed.path);
+  if (Array.isArray(rows)) {
+    rows.forEach((r, i) => {
+      if (!validRow(r)) return;
+      const m = sphere(fk(arm, jointsOf(r)), COLOR.sel, i === ed.sel ? 0.018 : 0.014);
+      selGroup.add(m);
+    });
+    if (rows.length >= 2 && validPts(rows)) selGroup.add(tube(arm, rows, COLOR.sel, 0.007));
+  }
+  selGroup.visible = trajOn();
+  twin.add(selGroup);
+}
+
+// ------------------------------------------------------------ 真跑时：当前阶段走的是哪条路径
+function rebuildRunPath() {
+  const st = M().S && M().S.status;
+  const m = st && st.running ? /^(\w+)\.move\.(\w+)\[(\d+)\]$/.exec(st.current || '') : null;
+  const key = m ? `${m[1]}.${m[2]}[${m[3]}]` : '';
+  if (key === runKey) return;
+  runKey = key;
+  disposeGroup(runGroup);
+  runGroup = new THREE.Group();
+  if (m) {
+    const pts = M().S.wp?.config?.objects?.[m[1]]?.[m[2]];
+    if (validPts(pts)) {
+      const arm = armOf(m[2]);
+      pts.forEach((p, i) => runGroup.add(sphere(fk(arm, jointsOf(p)), COLOR.sel, i === +m[3] ? 0.02 : 0.014)));
+      if (pts.length >= 2) runGroup.add(tube(arm, pts, COLOR.sel, 0.007));
+    }
+  }
+  twin.add(runGroup);
+}
+
+const trajOn = () => trajBtn.classList.contains('on');
+
+// ------------------------------------------------------------ 演练动画
+// 每个点一段：从这条臂现在的位置走到这个点（按关节转过的最大角度定时长，约 45°/s）；
+// 这一点挂了动作就停住（0.8 s + 每个动作 0.6 s）并把动作名写出来，路径之间再停 0.6 s。
+function buildTimeline() {
+  const cfg = (M().S && M().S.wp && M().S.wp.config && M().S.wp.config.objects) || {};
+  const order = M().PATH_ORDER || [];
+  const same = order.every((p) => JSON.stringify(cfg.tam && cfg.tam[p]) === JSON.stringify(cfg.zlpfc && cfg.zlpfc[p]));
+  const names = M().ACTIONS || {};
+  const cur = {};
+  for (const side of ['left', 'right']) {
+    const j = liveState && liveState.arms && liveState.arms[side] && liveState.arms[side].joints;
+    cur[side] = Array.isArray(j) && j.length >= 7 && j.slice(0, 7).every(Number.isFinite) ? j.slice(0, 7) : null;
+  }
+  const tl = [];
+  let t = 0.3;
+  const play = (obj, path) => {
+    {
+      const steps = cfg[obj] && cfg[obj][path];
+      if (!validPts(steps)) return;
+      const arm = armOf(path);
+      steps.forEach((step, i) => {
+        const b = jointsOf(step).slice();
+        if (!cur[arm]) cur[arm] = b.slice();   // 没有实时位姿：从第一个点开始
+        const a = cur[arm];
+        const dmax = Math.max(...b.map((v, j) => Math.abs(v - a[j])));
+        const dur = dmax < 0.5 ? 0.05 : Math.min(2.4, Math.max(0.35, dmax / 45));
+        const where = `${obj.toUpperCase()} · ${pathLabel(path)}${steps.length > 1 ? ' ' + (i + 1) : ''}${same ? '（TAM / ZLPFC 相同）' : ''}`;
+        tl.push({ t0: t, t1: t + dur, arm, moves: [{ a, b, dur }], last: b.slice(), label: where });
+        cur[arm] = b.slice();
+        t += dur;
+        const after = Array.isArray(step.after) ? step.after : [];
+        if (after.length) {
+          const holdDur = 0.8 + 0.6 * after.length;
+          tl.push({ t0: t, t1: t + holdDur, arm, moves: [], last: b.slice(), act: true,
+                    label: `${obj.toUpperCase()} · ${pathLabel(path)}${steps.length > 1 ? ' ' + (i + 1) : ''} 到位后：${after.map((n) => (names[n] && names[n].label) || n).join('、')}` });
+          t += holdDur;
+        }
+      });
+      t += 0.6;
+    }
+  };
+  play('tam', 'left_start_path');                               // 先让开料盘
+  for (const obj of same ? ['tam'] : ['tam', 'zlpfc']) {
+    for (const path of order) play(obj, path);
+  }
+  return { tl, total: t };
+}
+
+function animPose(now) {
+  const tau = ((now - anim.t0) / 1000) * (anim.rate || 1);
+  for (const e of anim.tl) if (e.t1 <= tau) hold[e.arm] = e.last;
+  // cur：刚走或正在走的那条（停顿期间也算它）；active：正在走的段所在的路径
+  let cur = null, idx = -1;
+  anim.tl.forEach((e, i) => { if (e.t0 <= tau) { cur = e; idx = i; } });
+  const active = cur && tau < cur.t1 ? cur : null;
+  if (active && active.moves.length) {
+    let u = tau - active.t0, mv = active.moves[active.moves.length - 1], acc = 0;
+    for (const m of active.moves) { if (u < acc + m.dur) { mv = m; break; } acc += m.dur; }
+    const f = Math.min(1, Math.max(0, (u - acc) / mv.dur));
+    hold[active.arm] = mv.a.map((v, j) => v + (mv.b[j] - v) * f);
+  }
+  return { active, cur, idx, done: tau >= anim.total };
+}
+
+function startAnim() {
+  if (!twin) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setNote('系统设置了「减少动效」：轨迹已画出，不播放动画');
+    return;
+  }
+  const { tl, total } = buildTimeline();
+  if (!tl.length) { setNote('还没有点位，没有可播放的轨迹'); return; }
+  hold.left = null; hold.right = null;
+  anim = { tl, total, t0: performance.now(), rate: Number($('#twin3d-speed').value) || 1 };
+  mode = 'anim';
+  liveBtn.classList.remove('on');
+  ghost.visible = true;
+  setNote('');
+  requestAnimationFrame(animFrame);
+}
+
+function animFrame(now) {
+  if (!anim || mode !== 'anim') return;
+  const { active, cur, idx, done } = animPose(now);
+  if (cur) {
+    if (active) ghost.position.copy(fk(active.arm, hold[active.arm]));
+    srcBadge.className = 'badge run';
+    srcBadge.innerHTML = `<span class="dot"></span>演练动画 ${idx + 1}/${anim.tl.length}：${cur.label}${active ? '' : '（停）'}`;
+  }
+  for (const arm of ['left', 'right']) {
+    if (!hold[arm]) continue;
+    const suf = arm === 'left' ? '_L' : '_R';
+    for (let i = 0; i < 7; i++) twin.setJointDeg(`J${i + 1}${suf}`, hold[arm][i]);
+  }
+  if (done) { stopAnim(); return; }
+  requestAnimationFrame(animFrame);
+}
+
+function stopAnim() {
+  anim = null;
+  if (ghost) ghost.visible = false;
+  hold.left = null; hold.right = null;
+  mode = 'live';
+  liveBtn.classList.add('on');
+  apply();
+  renderBadge();
+}
+
+// ------------------------------------------------------------ 实时跟随
+async function pollLive() {
+  if (document.hidden || !twin) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch('/api/robot/state', { cache: 'no-store', signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    liveState = await res.json();
+    liveOk = true;
+    liveError = '';
+    fails = 0;
+  } catch (e) {
+    // 连续 3 次失败才报「不可达」，上一次拿到的数据继续用；首次加载网格时请求会被挤慢，不该闪一下红
+    if (++fails >= 3) { liveOk = false; liveError = String(e.message || e); }
+  } finally {
+    clearTimeout(timer);
+  }
+  apply();
+  rebuildRunPath();
+  renderBadge();
+}
+
+function pollLoop() {
+  pollLive().finally(() => {
+    pollTimer = setTimeout(pollLoop, M().S && M().S.status && M().S.status.running ? 200 : 500);
+  });
+}
+
+function apply() {
+  if (!twin) return;
+  const base = liveState || {};
+  const arms = {};
+  for (const side of ['left', 'right']) {
+    const j = base.arms && base.arms[side] && base.arms[side].joints;
+    arms[side] = { joints: Array.isArray(j) ? j.slice(0, 7) : null };
+  }
+  if (mode === 'preview') {
+    const ed = M().S.ed || {};
+    const row = ed.rows && ed.rows[ed.sel];
+    const j = jointsOf(row);
+    if (validRow(row)) arms[armOf(ed.path)].joints = j.slice(0, 7);
+  } else if (mode === 'anim' && anim) {
+    animPose(performance.now());
+    for (const side of ['left', 'right']) if (hold[side]) arms[side].joints = hold[side];
+  }
+  const state = { arms };
+  if (base.end_effectors) state.end_effectors = base.end_effectors;
+  twin.applyState(state);
+}
+
+function setNote(text) {
+  noteBadge.hidden = !text;
+  noteBadge.textContent = text;
+}
+
+function renderBadge() {
+  if (!twin || mode === 'anim') return;   // 动画进行时由 animFrame 写
+  if (mode === 'preview') {
+    const ed = M().S.ed || {};
+    srcBadge.className = 'badge run';
+    srcBadge.innerHTML = `<span class="dot"></span>预览：${ed.object.toUpperCase()} · ${pathLabel(ed.path)} 第 ${(ed.sel ?? 0) + 1} 点`
+      + (liveOk ? '' : '（另一臂没有实时数据）');
+    return;
+  }
+  srcBadge.className = 'badge ' + (liveOk ? 'ok' : 'err');
+  srcBadge.innerHTML = `<span class="dot"></span>${liveOk ? '实时' : `状态桥不可达，只显示轨迹（${liveError}）`}`;
+}
+
+// ------------------------------------------------------------ 与页面主脚本的往来
+window.addEventListener('mission:change', (e) => {
+  if (!twin) return;
+  const reason = e.detail && e.detail.reason;
+  if (reason === 'dryrun') {
+    rebuildTrajectories();
+    rebuildHighlight();
+    startAnim();
+    return;
+  }
+  if (reason === 'config') {
+    if (mode === 'preview') { mode = 'live'; liveBtn.classList.add('on'); }
+    rebuildTrajectories();
+    rebuildHighlight();
+  } else if (reason === 'select') {
+    const ed = M().S.ed || {};
+    if (anim) { stopAnim(); }
+    if (ed.rows && validRow(ed.rows[ed.sel])) { mode = 'preview'; liveBtn.classList.remove('on'); }
+    rebuildHighlight();
+  } else if (reason === 'edit') {
+    rebuildHighlight();
+  }
+  apply();
+  renderBadge();
+});
+
+liveBtn.addEventListener('click', stopAnim);
+trajBtn.addEventListener('click', () => {
+  const on = !trajOn();
+  trajBtn.classList.toggle('on', on);
+  trajBtn.textContent = `轨迹：${on ? '开' : '关'}`;
+  if (trajGroup) trajGroup.visible = on;
+  if (selGroup) selGroup.visible = on;
+});
+viewBtn.addEventListener('click', () => twin && twin.resetView());
+
+// ------------------------------------------------------------ 启动
+(async () => {
+  try {
+    twin = await createTwin(stage, {
+      // 聚焦两条臂前面的交接区（按 12-01 的点位量的：x 0.46~0.58，y -0.47~0.25，z 0.18~0.45 m）
+      view: { pos: [1.62, -0.78, 1.0], target: [0.45, -0.1, 0.42] },
+      onProgress: (d, n) => { bar.style.width = `${Math.round((100 * d) / Math.max(1, n))}%`; loadtxt.textContent = `${d} / ${n}`; },
+    });
+  } catch (e) {
+    loading.hidden = true;
+    failed.hidden = false;
+    failtxt.textContent = String(e.message || e);
+    return;
+  }
+  fk = buildFk(twin.spec);
+  trajGroup = new THREE.Group();
+  selGroup = new THREE.Group();
+  runGroup = new THREE.Group();
+  ghost = sphere(new THREE.Vector3(), COLOR.sel, 0.016);
+  ghost.visible = false;
+  twin.add(ghost);
+  loading.hidden = true;
+  legend.hidden = false;
+  hint.hidden = false;
+  rebuildTrajectories();
+  rebuildHighlight();
+  pollLoop();
+  // 渲染检查和排错用；页面主脚本不依赖它
+  window.__twin3d = {
+    twin, get mode() { return mode; }, get liveOk() { return liveOk; },
+    rebuildTrajectories, rebuildHighlight, startAnim, stopAnim, apply, fk,
+    groups: () => ({ traj: trajGroup, sel: selGroup, run: runGroup }),
+  };
+})();
+</script>
+</body>
+</html>
