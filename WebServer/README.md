@@ -383,6 +383,57 @@ cd ~/hs_bridge/WebServer && nohup setsid ~/anaconda3/envs/lerobot06/bin/python m
 
 离线测试：`python WebServer/tests_offline/mission_bridge_offline.py`（假 Popen、假 Z 工具、临时目录，不连硬件）。
 
+## 七、视觉调试 `/vision-tools.html`（2026-12-04 加）
+
+把视觉工程 `vision_tools/常用指令.md` 里的命令搬到了页面上，比赛现场不用开终端：`http://172.16.107.56:8934/vision-tools.html`（任务控制页页头有「视觉调试 →」；8934 的 server.py 按文件名直接取，不用重启）。**它不新增任何能力**——每条命令和文档里的逐字一样，只是多了参数表单、确认框、实时日志和结果图。视觉工程本身一行没改。
+
+```
+浏览器 → ps:8934（/api/mission/tools/*）→ 18013 → gm-OMEN mission_bridge.py:8013
+                                                     └─ vision_tools.py：清单（白名单）→ 校验参数 → 拼成参数表 → Popen（不经 shell）
+                                                          子进程 cwd=/home/gm/Project/vision，解释器、脚本、参数同文档
+```
+
+**清单**：11 组 25 个工具——抓取后抬高 60 mm（TAM / ZLPFC）、按元件抓放、TAM 两状态抓放、三个端子到蓝区 / 三个电容到橙区、只拍照识别（采图 / 全画面 / 离线识别已存的 RGB-D）、左夹爪读状态 / 设开口、各元件的固定抓取 Z、端子放置 Z、固定拍照位、电容橙区放置姿态 / 高度、手眼标定、螺丝尖端 TCP 标定、相机视频流 / 只采一组 RGB-D / `lsusb -t`、模板准备进度 / 采集参考图 / 登记抓取位（新旧两个入口）、薄膜电容状态参考。每个工具有一到几种**跑法**（只拍照检查 / 生成计划（不运动）/ 真机执行 / 查看 / 写入…），卡片上的命令预览随跑法和参数变，可以一键复制。左上角能按名称或说明筛选；顶部「当前配置」只读地列出线上生效的手眼文件、软件范围、速度、放置 Z、拍照位和橙区放置。
+
+**风险和确认**：每种跑法标了风险——开相机 / 读机器人 / 动臂 / 动夹爪 / 改配置 / 交互。**动臂、动夹爪、改配置三种先弹确认框**，框里写命令和注意事项；动臂的确认框默认有 3 秒倒计时（0–10 秒可改，记在浏览器里），倒计时中确认键变成「取消启动」，Esc 也能取消。参数越界时运行键不响应，出错的那一栏标红并说明范围。
+
+**保险**（都在后端，绕过页面直接调接口也一样）：
+
+- **清单是白名单**：工具、跑法、参数只在 `vision_tools.py` 的 `CATALOG` 里；数字查范围，枚举查取值，目录只能放在 `vision_reports/` 或 `calibration_runs/` 下（新建会话的目录必须不存在，继续/计算用的必须存在）；命令以参数表交给 `Popen`，没有 shell。
+- 后端以 `--no-motion` 启动时，动臂、动夹爪的指令一律 403。
+- 读机器人、动臂、动夹爪的工具启动前做 mission2 的两项检查：没有同事的 RL 训练进程，8010 是只读桥且无 Teach 会话。
+- **和 mission2 互斥**：两边共用 `mission2/.mission2.lock`（子进程也持有这把锁：后端被杀，锁也要等工具结束才放）。mission2 在跑时工具不能启动；工具在跑时 mission2 的预检多一项「没有视觉调试工具在运行」，`/api/start` 也拒绝。同一时间只能跑一个工具。
+- 停止和 mission2 同一节奏：SIGINT → 20 s → SIGTERM → 10 s → SIGKILL，发给整个进程组；接口立即返回，升级在后台做（超过 ps 代理的 8 秒超时）。后端重启过的话，按进程是否还在活着把没标结束的工具补标成结束。
+- 结果文件的只读接口只认 `vision_reports/`、`calibration_runs/`、`camera_reports/`、`configs/` 四个目录（12-05 加了 `camera_reports`：只采 RGB-D 的工具写在那里）；目录参数可以放在前三个之下。
+- **参数里的数字最多 6 位小数**（12-05 修：原来按 6 位有效数字格式化，几百毫米的坐标会被吃掉小数，页面预览和实际执行的数不一样）；现在页面预览里的命令就是实际执行的命令。
+
+**运行**：子进程 `start_new_session`、`PYTHONUNBUFFERED=1`；交互式工具（手眼标定采样、TCP 标定采样、薄膜电容参考）接一根 stdin 管道，输出台多出一行输入框（回车发送）和「回车 / START / q」三个快捷键。日志在 `mission2/logs/tool_<日期>_<时分秒>_<微秒>.log`（12-05 起带微秒，同一秒里先后启动不会写进同一个文件），状态在 `mission2/.web_tool.json`；每种跑法有自己的超时（交互式 3 小时），超时按停止的节奏结束。运行中每 1 秒、空闲每 4 秒轮询一次；页面右下角显示日志文件名。结束后「这一轮的结果」列出日志里「结果目录：」或 JSON 行 `"output"` 指到的目录（加上目录参数）里的图片缩略图（点开看大图）和 json / md / txt / csv 文件（展开看内容，JSON 排版显示）——没跑完的那一轮也会显示它拍到的图。程序失败时页面顶部出一条提示：最后一句日志 + 照着做的下一步（控制器 2 秒没应答、没找到料盘、没检出、相机没打开、连不上控制器……按日志里的关键字匹配）。
+
+**抓取 Z** 不走工具，用的是原来的 `/api/grasp-z`：页面上是一张表，每行改数值后点「保存」，弹的确认框里写明改哪个、从多少改到多少。12-05 起表里**现值不在允许范围内的行会标出来**（琥珀色）：这种状态下的抓取会被程序自己的范围检查拦下，保存也会拒绝原值写回。
+
+**文档加了新命令怎么办**：在 `vision_tools.py` 的 `CATALOG` 对应组里加一项（`id`、`title`、`doc`、`script`、`modes`、`params`），`SCRIPTS_IN_DOC` 同步，并在 `tests_offline/vision_tools_offline.py` 的 `test_command_lines_match_the_document` 里加一行期望的命令——那条测试就是用来保证页面命令和文档逐字一致的。改完同步 gm-OMEN 的 `~/hs_bridge/WebServer/`，8013 空闲时按端口 pid 重启；页面不用动。
+
+| 接口（ps 上加前缀 `/api/mission`） | 方法 | 说明 |
+|---|---|---|
+| `/api/tools/catalog` | GET | 分组 → 工具 → 跑法 / 参数（类型、范围、默认值、说明）、每种风险的标签和解释、哪些风险要确认（`confirm_risks`）、元件清单 |
+| `/api/tools/current` | GET | 当前生效的三份配置：公共运动配置、拍照位、电容橙区放置（各项带 `ok` / `error`） |
+| `/api/tools/reports?limit=` | GET | `vision_reports/`、`calibration_runs/` 下最近的目录，给下拉框当候选 |
+| `/api/tools/run` | POST | `{tool, mode, params, confirm?}`：返回 pid、完整命令、日志路径。参数不合法 400，缺 `confirm:true` 400，目录不存在 404，只读模式 403，mission2 或别的工具在跑 409 |
+| `/api/tools/status?offset=&limit=` | GET | `running`、`outcome`（ok / failed / stopped / timeout / unknown）、退出码、日志增量（`next` 作下次的 offset）、结果目录、是否交互式 |
+| `/api/tools/stop` | POST | `{confirm:true}` |
+| `/api/tools/input` | POST | `{text}`：给交互式工具发一行（≤200 字符，不带换行） |
+| `/api/tools/list` `/images` `/image` `/text` | GET | 只读结果文件：目录清单、图片清单、图片字节、文本（超长只给末尾） |
+
+`/api/tools/reports` 除了最近的目录（`items`），还返回 `captures`：最近真的采过图的 capture 目录（带 `capture_report.json` 的），页面上「识别已保存的 RGB-D」的下拉只列这些，默认选最新的一组。
+
+`/api/health` 多了 `tool_running` 和 `tool`。离线测试：`python WebServer/tests_offline/vision_tools_offline.py`（假 Popen、假的视觉工程目录，28 项，不开相机不连机器人）。
+
+页面本身另有一套无头浏览器检查（可选，需要本机的 Google Chrome 和 Node ≥ 22）：先起假环境 `python WebServer/tests_offline/page_check/harness.py 18944`（真的任务后端 Handler + 假的视觉工程 + 假的子进程，外面套一个模拟 ps 代理的入口），再开一个终端跑 `node WebServer/tests_offline/page_check/drive.mjs http://127.0.0.1:18944`——按现场会走的顺序把页面点一遍（跑法切换、参数越界、确认和倒计时、交互式输入和停止、mission2 在跑 / 只读模式、断线恢复、失败提示、capture 默认值、三种屏宽），53 项检查，截图和报告在系统临时目录的 `xvla_page_shots/`。同样不碰硬件。
+
+**2026-12-05 凌晨的真机实测**（除了动臂的跑法，全部从这个页面的接口真跑过一遍；机械臂一次没动）：不碰硬件的 7 个、要开相机的 11 个、读机器人 / 动夹爪的 5 个、交互式标定 6 个、写配置的 4 个都正常启动并结束；写配置的 4 个只写了和现值相同的数，测完把文件恢复成测试前的字节。当时灯是关着的，所有「识别」都停在「未定位到深蓝料盘」——识别成功这条路要在灯亮时自己再点一次「只拍照识别」确认。
+
+**没做的**：无鉴权（同整套控制台，仅限内网）；后端不检查相机是不是被别的进程占着——同事的采集服务开着、或别的视觉程序在跑时，不要点开相机的指令（视觉程序自己会报错退出，但可能把对方的相机流挤掉）；交互式工具只支持"发一行"，靠方向键或单字符菜单的程序不适合放上来；手机宽度上目录在上、输出台在下，点了运行会自动滚到输出台，是用手机应急的水平，正式用还是用电脑。
+
 ## HTTP 接口
 
 | 路由 | 方法 | 说明 |
@@ -404,7 +455,7 @@ cd ~/hs_bridge/WebServer && nohup setsid ~/anaconda3/envs/lerobot06/bin/python m
 | `/api/train/start` | POST | 启动训练（body 即表单参数） |
 | `/api/train/stop` | POST | 停止（`{"run": name}` 可选） |
 | `/api/robot/*` | GET/POST | **反向代理**到 `XVLA_ROBOT_BRIDGE`（默认 `http://127.0.0.1:18010`），原样透传状态码、`Content-Type`、`X-Frame-Seq` |
-| `/api/mission/*` | GET/POST | **反向代理**到任务后端 `XVLA_MISSIONS`（默认 `http://127.0.0.1:18013` → gm-OMEN `:8013`），前缀换成 `/api/`；`start/stop/dry-run/grasp-z/pose` 超时放宽到 90 s。只有 8934 实例有 |
+| `/api/mission/*` | GET/POST | **反向代理**到任务后端 `XVLA_MISSIONS`（默认 `http://127.0.0.1:18013` → gm-OMEN `:8013`），前缀换成 `/api/`；`start/stop/dry-run/grasp-z/pose` 超时放宽到 90 s。只有 8934 实例有。视觉调试工具的 `/api/mission/tools/*` 也在这里（第七节） |
 
 状态桥自身的接口（`robot_bridge.py`，挂在 8010/18010）：
 

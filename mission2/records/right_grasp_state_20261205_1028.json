@@ -1,0 +1,29 @@
+{
+  "recorded_at": "2026-12-05T10:28:16+08:00",
+  "purpose": "用户现场指定记录当前右手抓取状态；只读记录，未修改 mission2 配置或点位",
+  "arm": {
+    "name": "right",
+    "joints_deg": [78.31736102273861, 17.684662595312847, -7.450293976239891, 77.62891037385953, -6.252437511246853, 22.618381337489154, 56.25078756028756],
+    "tcp_xyz_rz_ry_rx_mm_deg": [743.2707714980521, 50.928243870068215, 933.705380844498, 87.04915795967412, -52.45837181071803, 129.32462654847993],
+    "sys_state": 0,
+    "enabled": 1
+  },
+  "hand": {
+    "channel": 1,
+    "model": "Linkerhand O6",
+    "position_overall": 128,
+    "position_meaning": "0=全开，255=全闭；这是总开度，不是六路手指各自实际角度",
+    "status": 2,
+    "grasped": 1,
+    "grasped_caution": "12-03 已观察到该标志在指令未执行时误报，不能单独据此判断手中有物",
+    "speed_percent": 20,
+    "force_percent": 1,
+    "temperature_c": 45
+  },
+  "current_program_config_unchanged": {
+    "hands.right_close_pose": [130, 60, 130, 130, 130, 130],
+    "hands.right_close_force_percent": 30,
+    "note": "当前控制器通道读回的力是 1%，不是任务配置中的 30%；任务闭合时会按任务配置设置"
+  },
+  "read_method": "GET /api/mission/pose?arm=right + 只读 gripper.OutStatus/getGrip* 查询；未发送运动、手势或设置指令"
+}

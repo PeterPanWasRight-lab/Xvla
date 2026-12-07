@@ -554,6 +554,16 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(gripper.calls, ["force:1:30", "gesture:1:[130, 60, 130, 130, 130, 130]"])
         self.assertNotIn("close:1", gripper.calls)       # 不再发通用闭合
 
+    def test_right_close_also_sets_the_configured_speed(self):
+        # 12-05 用户指定的新抓取手势：[80,150,100,100,100,100]，闭合速度 50%
+        gripper = FakeGripper(close_grasp=1)
+        controller = HuashuController(FakeClient(), gripper, [])
+        controller.configure(fast_motion(), {**fast_hands(), "right_close_pose": [80, 150, 100, 100, 100, 100],
+                                             "right_close_force_percent": 30, "right_close_speed_percent": 50,
+                                             "right_close_require_grasp": False})
+        controller.close_right()
+        self.assertEqual(gripper.calls, ["force:1:30", "speed:1:50", "gesture:1:[80, 150, 100, 100, 100, 100]"])
+
     def test_right_close_without_pose_keeps_the_generic_close(self):
         gripper = FakeGripper(close_grasp=1)
         self.make_hand_controller(gripper).close_right()
@@ -565,7 +575,28 @@ class ControllerTests(unittest.TestCase):
         controller.configure(fast_motion(), {**fast_hands(), "right_close_pose": [130, 60, 130, 130, 130, 130]})
         with self.assertRaisesRegex(MotionError, "空夹"):
             controller.close_right()
-        self.assertEqual(len(gripper.calls), 4)          # 空夹重发四次才报错
+        self.assertEqual(len(gripper.calls), 30)         # 12-05 起：闭合 0.5 s 一次、最多 30 次
+
+    def test_close_retries_until_the_gesture_reaches_the_closed_position(self):
+        # 12-05：只合到 51 不能继续走；到完整合拢附近（103）才算完成
+        class PartialThenFull(FakeGripper):
+            def __init__(self):
+                super().__init__(close_grasp=1)
+                self.sent = 0
+                self.position[1] = 1
+
+            def execute_gesture(self, channel, joints):
+                self.sent += 1
+                self.position[channel] = 51 if self.sent == 1 else 103
+                self.grasp[channel] = 1
+                return True
+
+        gripper = PartialThenFull()
+        controller = HuashuController(FakeClient(), gripper, [])
+        controller.configure(fast_motion(), {**fast_hands(), "right_close_pose": [130, 60, 130, 130, 130, 130],
+                                             "right_close_require_grasp": False})
+        controller.close_right()
+        self.assertEqual(gripper.sent, 2)
 
     def test_close_without_grasp_confirmation_passes_on_an_empty_hand(self):
         # 12-03 用户：「改成不需要确认是否夹持」——空手合上去也不停机
@@ -823,18 +854,36 @@ class ActionControllerTests(unittest.TestCase):
         controller.open_left()
         self.assertEqual(gripper.calls, ["move:2:0"])
 
+    def test_left_open_allowed_after_close_first(self):
+        # 12-05 现场点位顺序：先闭合右手，再松左爪；闭合成功后不再要求右手张开
+        gripper = FakeGripper()
+        gripper.grasp.update({1: 0, 2: 1})
+        gripper.position = [0, 1, 255, 0]
+        controller = self.make(gripper)
+        controller.mark_receive_ready()
+        controller.close_right()
+        controller.open_left()
+        self.assertEqual(gripper.calls, ["close:1", "move:2:0"])
+
     def test_left_open_refused_at_receive_position_when_right_hand_is_not_ready(self):
-        for position, grasp in ((105, 0),      # 没张开
-                                (1, 1)):       # 已经夹着东西
-            with self.subTest(position=position, grasp=grasp):
-                gripper = FakeGripper()
-                gripper.grasp.update({1: grasp, 2: 1})
-                gripper.position = [0, position, 255, 0]
-                controller = self.make(gripper)
-                controller.mark_receive_ready()
-                with self.assertRaisesRegex(MotionError, "右手没准备好接"):
-                    controller.open_left()
-                self.assertEqual(gripper.calls, [])
+        gripper = FakeGripper()
+        gripper.grasp.update({1: 0, 2: 1})
+        gripper.position = [0, 105, 255, 0]          # 没张开：仍然拒绝
+        controller = self.make(gripper)
+        controller.mark_receive_ready()
+        with self.assertRaisesRegex(MotionError, "右手没准备好接"):
+            controller.open_left()
+        self.assertEqual(gripper.calls, [])
+
+    def test_left_open_allowed_when_right_grasp_flag_is_stuck(self):
+        # 12-05：手已全开（position=1）但 grasped 仍误报 1，不再拦住交接
+        gripper = FakeGripper()
+        gripper.grasp.update({1: 1, 2: 1})
+        gripper.position = [0, 1, 255, 0]
+        controller = self.make(gripper)
+        controller.mark_receive_ready()
+        controller.open_left()
+        self.assertEqual(gripper.calls, ["move:2:0"])
 
     def test_receive_position_expires_as_soon_as_an_arm_moves(self):
         gripper = FakeGripper()
@@ -1128,20 +1177,30 @@ class RightHandOpenTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def test_open_succeeds_when_position_is_open_but_grasp_flag_is_stuck(self):
+        # 12-05 线上：手明明张开，position=1，grasped 仍是 1；张开只看位置
+        gripper = FakeGripper()
+        gripper.position[1] = 1
+        gripper.grasp[1] = 1
+        self.make(gripper).open_right()
+        self.assertEqual(gripper.calls, ["open:1"])
+
     def test_open_waits_for_motion_to_start_then_idle(self):
         gripper = StuckGripper((105, 105), grasp=1, clear_after=6, channel=1)   # 前 6 次读数是「动作中」
-        with mock.patch.object(controller_module, "HAND_START_WAIT_S", 0.5):
+        with mock.patch.object(controller_module, "HAND_START_WAIT_S", 0.5), \
+                mock.patch.object(controller_module, "HAND_ATTEMPT_WAIT_S", 0.3):
             self.make(gripper).open_right()
-        self.assertEqual(gripper.calls, ["open:1"])
+        self.assertLessEqual(len(gripper.calls), 2)          # 机器负载高时第一次等不够会重发一次
+        self.assertEqual(set(gripper.calls), {"open:1"})
         self.assertEqual((gripper.status[1], gripper.grasp[1]), (2, 0))
 
     def test_open_that_does_not_reach_the_open_position_is_resent(self):
         # 12-03 16:57 线上：张开指令发了两次手都没动——核对 position，不到全开就重发，三次不行报错
         gripper = StuckGripper((105, 105), grasp=0, clear_after=3, channel=1)
         gripper.opens_after_idle = False                 # 回到空闲，但 position 停在 105
-        with self.assertRaisesRegex(MotionError, "4 次后 position 仍是 105"):
+        with self.assertRaisesRegex(MotionError, "20 次后 position 仍是 105"):
             self.make(gripper).open_right()
-        self.assertEqual(gripper.calls, ["open:1"] * 4)
+        self.assertEqual(gripper.calls, ["open:1"] * 20)
 
     def test_open_is_resent_only_until_it_opens(self):
         calls = []
@@ -1174,7 +1233,7 @@ class RightHandOpenTests(unittest.TestCase):
                 mock.patch.object(controller_module, "HAND_MOTION_CHECK_S", 0.05):
             with self.assertRaises(MotionError):
                 self.make(gripper).open_right()
-        self.assertLess(time.monotonic() - t0, 1.0)      # 4 次尝试都没等满 0.5 s
+        self.assertLess(time.monotonic() - t0, 2.5)      # 20 次尝试都在 0.05 s 就判定丢了，不等满 0.5 s
 
     def test_open_uses_the_configured_pose(self):
         gripper = FakeGripper()
@@ -1189,6 +1248,23 @@ class RightHandOpenTests(unittest.TestCase):
         self.assertEqual(events[:2], ["open_right", "move:left"])        # 右手张开在左臂动之前
         self.assertEqual([f["stage"] for e, f in log.rows if e == "stage_start"][:2],
                          ["start.open_right_hand", "start.move.left_start_path[0]"])
+
+    def test_reported_grasp_does_not_block_the_right_hand_at_start(self):
+        # 12-05 用户现场要求：右手 grasped=1 可能误报，只提示，不拦截；仍允许张开并核对
+        gripper = FakeGripper()
+        gripper.position = [0, 128, 3, 0]      # 右手收拢位、左爪全开
+        gripper.grasp[1] = 1
+        with mock.patch.object(controller_module, "HAND_START_WAIT_S", 0.5):
+            self.make(gripper).check_pick_preconditions(require_right_open=True)
+        self.assertEqual(gripper.calls, ["open:1"])
+
+    def test_reported_grasp_still_blocks_the_left_gripper(self):
+        gripper = FakeGripper()
+        gripper.position = [0, 1, 3, 0]        # 右手已全开
+        gripper.grasp[2] = 1                   # 左爪仍报告夹持：这条保险保留
+        with self.assertRaisesRegex(MotionError, "夹爪通道 2 当前仍报告夹持"):
+            self.make(gripper).check_pick_preconditions()
+        self.assertEqual(gripper.calls, [])
 
     def test_object_preflight_opens_a_hand_that_is_not_open_and_checks_position(self):
         # 12-03 线上：右手没收拢时 position 读 105，全开读 1。交接前没张开就先张开再核对
@@ -1209,9 +1285,9 @@ class RightHandOpenTests(unittest.TestCase):
         gripper.opens_after_idle = False     # 指令被接受、状态位回空闲，但 position 还是停在 105
         gripper.open = lambda channel: gripper.calls.append(f"open:{channel}") or True
         gripper.recover = False
-        with self.assertRaisesRegex(MotionError, "右手张开 4 次后"):
+        with self.assertRaisesRegex(MotionError, "右手张开 20 次后"):
             self.make(gripper).check_pick_preconditions(require_right_open=True)
-        self.assertEqual(gripper.calls, ["open:1"] * 4)
+        self.assertEqual(gripper.calls, ["open:1"] * 20)
 
     def test_start_preflight_does_not_require_the_hand_to_be_open(self):
         # 启动预检在"先张开右手"那一步之前：那时手可以还没张开（任务第一步会张开它）

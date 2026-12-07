@@ -44,6 +44,7 @@ from mission2.orchestrator import (
     validate_step,
 )
 from mission2.vision_runner import VisionRunner
+from vision_tools import ToolRunner
 
 logger = logging.getLogger("mission_bridge")
 
@@ -151,6 +152,12 @@ class MissionBackend:
         self._alive = staticmethod(alive)
         self._lock = threading.RLock()
         self._grasp_cache: tuple[float, dict | None] = (0.0, None)
+        # 视觉调试工具（《常用指令.md》里的每条指令）：和 mission2 共用运动锁，同一时刻只能有一个在跑
+        self.tool_runner = ToolRunner(
+            vision_root=lambda: Path(self.load_config()["vision_root"]), mission_dir=self.mission_dir,
+            popen=popen, alive=alive, allow_motion=lambda: self.allow_motion,
+            mission_running=lambda: self.running(),
+            guards=lambda: (self._check_colleague, self._check_single_writer))
 
     # -- 配置：点位方案（默认 + sets/ 下的其它方案）-----------------------------
 
@@ -519,6 +526,9 @@ class MissionBackend:
         run = self.running()
         items.append({"key": "running", "label": "mission2 没有在运行", "ok": run is None,
                       "detail": None if run is None else f"已在运行（pid {run.get('pid')}）"})
+        tool = self.tool_runner.running()
+        items.append({"key": "tool", "label": "没有视觉调试工具在运行", "ok": tool is None,
+                      "detail": None if tool is None else f"{tool.get('title')} 还在跑，先到调试页停止它"})
         cmd = ([str(self._vision_python(cfg)), str(self.runner_path), "--config",
                 str(self.set_path(set_name)), "--execute"] if cfg else [])
         return {"ok": all(i["ok"] for i in items), "items": items, "cmd": cmd, "checked_at": time.time(),
@@ -548,6 +558,9 @@ class MissionBackend:
             raise ValueError("countdown_s 必须在 0~30 秒")
         set_name = body.get("set", DEFAULT_SET)
         with self._lock:
+            tool = self.tool_runner.running()
+            if tool:
+                raise RuntimeError(f"视觉调试工具还在运行（{tool.get('title')}），先停止它再启动 mission2")
             pre = self.preflight(set_name)
             if not pre["ok"]:
                 raise RuntimeError("启动前检查未通过：" + "；".join(
@@ -752,10 +765,49 @@ class MissionBackend:
 
     def health(self) -> dict:
         run = self.running()
+        tool = self.tool_runner.health()
         return {"ok": True, "pid": os.getpid(), "server_ts": round(time.time(), 3),
                 "allow_motion": self.allow_motion, "running": bool(run),
                 "mission_pid": run.get("pid") if run else None,
+                "tool_running": tool["running"], "tool": tool.get("tool"),
                 "mission_dir": str(self.mission_dir)}
+
+    # -- 视觉调试工具（《常用指令.md》里的每条指令）----------------------------
+
+    def tools_catalog(self) -> dict:
+        return self.tool_runner.catalog()
+
+    def tools_current(self) -> dict:
+        return self.tool_runner.current()
+
+    def tools_reports(self, limit: int) -> dict:
+        return self.tool_runner.reports(limit)
+
+    def tools_run(self, body: dict) -> dict:
+        result = self.tool_runner.run(body)
+        self._grasp_cache = (0.0, None)       # 重新登记模板后抓取 Z 表要重读
+        return result
+
+    def tools_status(self, offset: int, limit: int) -> dict:
+        return self.tool_runner.status(offset, limit)
+
+    def tools_stop(self, body: dict) -> dict:
+        return self.tool_runner.stop(body)
+
+    def tools_input(self, body: dict) -> dict:
+        return self.tool_runner.send_input(body)
+
+    def tools_list(self, path: str, limit: int) -> dict:
+        return self.tool_runner.list_dir(path, limit)
+
+    def tools_images(self, path: str, limit: int) -> dict:
+        return self.tool_runner.images(path, limit)
+
+    def tools_image(self, path: str):
+        return self.tool_runner.image(path)
+
+    def tools_text(self, path: str, limit: int):
+        return self.tool_runner.text(path, limit)
 
 
 # ---------------------------------------------------------------- HTTP
@@ -777,6 +829,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
+        self.wfile.flush()
+
+    def _bytes(self, data: bytes, content_type: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
+        self.wfile.flush()
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -829,6 +893,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(b.pose(query.get("arm", ""), query.get("set")))
             if route == "/api/grasp-z":
                 return self._json(b.grasp_z())
+            # 视觉调试工具
+            if route == "/api/tools/catalog":
+                return self._json(b.tools_catalog())
+            if route == "/api/tools/current":
+                return self._json(b.tools_current())
+            if route == "/api/tools/reports":
+                return self._json(b.tools_reports(int(query.get("limit", 40))))
+            if route == "/api/tools/status":
+                limit = max(1024, min(int(query.get("limit", 64000)), 1 << 20))
+                return self._json(b.tools_status(int(query.get("offset", 0)), limit))
+            if route == "/api/tools/list":
+                return self._json(b.tools_list(query.get("path", ""), int(query.get("limit", 500))))
+            if route == "/api/tools/images":
+                return self._json(b.tools_images(query.get("path", ""), int(query.get("limit", 80))))
+            if route == "/api/tools/image":
+                data, kind = b.tools_image(query.get("path", ""))
+                return self._bytes(data, kind)
+            if route == "/api/tools/text":
+                text, info = b.tools_text(query.get("path", ""), int(query.get("limit", 262144)))
+                return self._json({"path": query.get("path", ""), "text": text, **info})
             return self._json({"error": f"unknown endpoint {route}"}, 404)
         except (BrokenPipeError, ConnectionResetError):
             return None
@@ -863,6 +947,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(b.waypoints_calibrate(body))
             if route == "/api/grasp-z":
                 return self._json(b.grasp_z_set(body))
+            # 视觉调试工具
+            if route == "/api/tools/run":
+                return self._json(b.tools_run(body))
+            if route == "/api/tools/stop":
+                return self._json(b.tools_stop(body))
+            if route == "/api/tools/input":
+                return self._json(b.tools_input(body))
             return self._json({"error": f"unknown endpoint {route}"}, 404)
         except PermissionError as exc:
             return self._json({"error": str(exc)}, 403)

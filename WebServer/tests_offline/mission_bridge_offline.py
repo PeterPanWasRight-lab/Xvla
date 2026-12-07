@@ -189,7 +189,7 @@ class StartTests(Base):
         pre = self.backend.preflight()
         self.assertTrue(pre["ok"], pre)
         keys = [item["key"] for item in pre["items"]]
-        self.assertEqual(keys, ["bridge", "colleague", "files", "config", "running"])
+        self.assertEqual(keys, ["bridge", "colleague", "files", "config", "running", "tool"])
         self.assertIn("--execute", " ".join(pre["cmd"]))
 
 

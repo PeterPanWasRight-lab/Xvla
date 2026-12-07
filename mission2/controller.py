@@ -27,14 +27,15 @@ ENABLE_RETRY_DELAY_S = 1.0     # 第一次没使能上，等一下再清报警�
 ENABLE_ATTEMPTS = 2            # 两次都不行多半是示教器那边有要人处理的状态，报错
 ENABLE_SETTLE_AFTER_RESET_S = 1.0   # reset() 清掉报警后先等一下再 setEn
 HAND_MOVING_WAIT_S = 3.0         # 手部状态位是「动作中」时，等它自己回空闲的最长时间
-HAND_START_WAIT_S = 1.0          # 灵巧手指令只是入队：等状态位真的变成 4（开始动）的最长时间
+HAND_START_WAIT_S = 0.0          # 张开/闭合不再单独等「开始动」；由下面的 0.5 s 重发循环核对位置
 RIGHT_OPEN_POSITION_MAX = 20     # 右手 OutStatus.position 不超过它算张开：12-03 线上全开读到 1，没收拢时 105
-RIGHT_CLOSED_MIN_POSITION = 5    # 右手闭合后 position 至少要走到这里：指令没执行时它停在 1，夹持标志却可能是 1
-HAND_ATTEMPTS = 4                # 右手指令会不执行（12-03 17:0x 线上实测：紧跟上一条 ≤3 s 基本不执行，隔久了也随机丢）
-HAND_ATTEMPT_WAIT_S = 3.0        # 每次尝试等夹持位 / 张开位的时间
-HAND_MOTION_CHECK_S = 1.5        # 指令发出后这么久 position 还没离开出发时的值，就当这条丢了，不等满上面那个时间
-HAND_RETRY_DELAYS_S = (6.0, 6.0, 8.0)   # 第 n 次失败后等多久再发：丢了的那条之后几秒内的指令多半也不执行
-                                    # （17:03/17:05 线上：+4.5 s 的重发没执行，+9 s 的执行了）
+RIGHT_CLOSED_MIN_POSITION = 95    # 右手闭合后 position 至少要走到这里：指令没执行时它停在 1，夹持标志却可能是 1
+# 12-05 用户现场要求：右手指令按 0.5 s 一次、最多 20 次连续发，成功就停；不再隔几秒才重发
+HAND_ATTEMPTS = 20
+HAND_CLOSE_ATTEMPTS = 30         # 12-05 用户要求：闭合没到位就继续发，最多 30 次，到了才继续走
+HAND_ATTEMPT_WAIT_S = 0.5        # 每次尝试等夹持位 / 张开位的时间
+HAND_MOTION_CHECK_S = 0.5        # 指令发出后这么久 position 还没离开出发时的值，就当这条丢了，下一条马上发
+HAND_RETRY_DELAYS_S = (0.0, 0.0, 0.0)   # 两次发送之间不再额外等待
 # nfs_j 模式给两条臂各开一个技能任务（一个轴组只能被一个任务占用）
 NFS_TASK_NAMES = {"left": "mission2_left", "right": "mission2_right"}
 NFS_INIT_DELAY_S = 2.0      # nfsInit 之后等任务就绪；同事脚本和运动桥都用 2 s
@@ -140,6 +141,7 @@ class HuashuController:
         self._nfs_open: set[str] = set()   # nfs_j 模式下已经开了技能任务的臂
         self._ignore_right = False        # hands.ignore_right_hand：调试时跳过右手
         self._receive_ready = False       # 右臂刚到接收位、之后还没有臂运动过：左夹爪可以先松
+        self._right_closed_for_handoff = False   # 当前顺序是先闭合右手再松左爪时，闭合已成功
 
     def close(self) -> None:
         try:
@@ -354,11 +356,17 @@ class HuashuController:
             raise MotionError(f"夹爪通道 {channel} 状态异常：OutStatus.status={state}")
         return state, position
 
-    def _check_hand_empty(self, channel: int) -> None:
+    def _check_hand_empty(self, channel: int, *, allow_reported_grasp: bool = False) -> None:
         state, position = self._raw_status(channel)
         if state != 2:
             self._settle_hand(channel, state, position)
-        if self._raw_grasp(channel) != 0:
+        grasped = self._raw_grasp(channel)
+        if grasped != 0:
+            if allow_reported_grasp:
+                # 12-05 用户现场要求：O6 的 grasped 可能误报，右手这一项只提示，不再拦住新物体
+                print(f"提示：夹爪通道 {channel} 仍报告夹持（grasped={grasped}）；按现场要求不拦截，继续",
+                      flush=True)
+                return
             raise MotionError(f"夹爪通道 {channel} 当前仍报告夹持，拒绝开始新物体")
 
     def _settle_hand(self, channel: int, state: int, first_position: float) -> None:
@@ -472,18 +480,20 @@ class HuashuController:
             raise MotionError("右手闭合力设置未被接受")
         if speed is not None and not self.gripper.set_speed(RIGHT_HAND_CHANNEL, speed):
             raise MotionError("右手闭合速度设置未被接受")
-        for attempt in range(1, HAND_ATTEMPTS + 1):
+        for attempt in range(1, HAND_CLOSE_ATTEMPTS + 1):
             ok, position = self._right_attempt("close", 1 if require_grasp else None,
-                                               lambda p: p > RIGHT_CLOSED_MIN_POSITION)
+                                               lambda p: p >= RIGHT_CLOSED_MIN_POSITION)
             if ok:
+                self._right_closed_for_handoff = True
+                print(f"右手已闭合到位置 {position:g}（要求 ≥{RIGHT_CLOSED_MIN_POSITION}）", flush=True)
                 return
-            what = "没确认夹持" if require_grasp else "手指没动"
+            what = "没确认夹持" if require_grasp else "没到闭合位"
             print(f"右手闭合第 {attempt} 次{what}（position {position:g}），"
                   f"{HAND_RETRY_DELAYS_S[min(attempt, len(HAND_RETRY_DELAYS_S)) - 1]:g} s 后重发", flush=True)
             time.sleep(HAND_RETRY_DELAYS_S[min(attempt, len(HAND_RETRY_DELAYS_S)) - 1])
         if require_grasp:
-            raise MotionError(f"右手空夹：{HAND_ATTEMPTS} 次闭合后夹持位没确认，或手指没动（position {position:g}）")
-        raise MotionError(f"右手闭合 {HAND_ATTEMPTS} 次后手指仍没合上（position {position:g}）")
+            raise MotionError(f"右手空夹：{HAND_CLOSE_ATTEMPTS} 次闭合后夹持位没确认，或没到闭合位（position {position:g}）")
+        raise MotionError(f"右手闭合 {HAND_CLOSE_ATTEMPTS} 次后仍没到闭合位（position {position:g}，要求 ≥{RIGHT_CLOSED_MIN_POSITION}）")
 
     def _right_confirmed(self) -> bool:
         """右手是否报告夹持。最多重读 5 次（间隔 hands.poll_s）：夹持信号抖一下不该误停机。
@@ -501,13 +511,21 @@ class HuashuController:
         """编排器在右臂到接收位之后调用。此后左夹爪可以先松（物体落进张开的右手），左臂退开后再闭合右手。
         任何一次臂的运动都会把它清掉（见 movej）。"""
         self._receive_ready = True
+        self._right_closed_for_handoff = False
 
     def _require_right_ready_to_receive(self) -> None:
         state, position = self._raw_status(RIGHT_HAND_CHANNEL)
+        if self._right_closed_for_handoff:
+            # 当前点位顺序是「先闭合右手，再松左爪」（12-05 现场配置）：闭合已成功，不再要求它张开
+            if state != 2:
+                raise MotionError(f"右手闭合后仍在动作（状态 {state}），拒绝松开左夹爪")
+            return
         grasped = self._raw_grasp(RIGHT_HAND_CHANNEL)
-        if state != 2 or position > RIGHT_OPEN_POSITION_MAX or grasped != 0:
-            raise MotionError(f"右手没准备好接（状态 {state}、position {position:g}、grasped {grasped}），"
-                              "拒绝松开左夹爪")
+        if grasped != 0:
+            # 12-05：这个标志在全开时也可能误报；只提示，不再拦住交接
+            print("提示：接收前右手仍报告夹持（grasped=1）；按现场要求不拦截", flush=True)
+        if state != 2 or position > RIGHT_OPEN_POSITION_MAX:
+            raise MotionError(f"右手没准备好接（状态 {state}、position {position:g}），拒绝松开左夹爪")
 
     def open_left(self) -> None:
         # 保险：左夹爪正夹着东西时，只有两种情况允许松开——
@@ -531,10 +549,12 @@ class HuashuController:
         self._wait_hand(LEFT_GRIPPER_CHANNEL, self._hands, expected_grasp=1)
 
     def open_right(self) -> None:
-        """右手张开到全开位形（六个关节 255），并按 position 核对；没到就重发，HAND_ATTEMPTS 次后仍不行就报错。"""
+        """右手张开到全开位形（六个关节 255），只按 position 核对；没到就重发，HAND_ATTEMPTS 次后仍不行就报错。
+        12-05 现场：手已全开、position=1，但 grasped 仍误报 1；张开不再要求 grasped=0。"""
         for attempt in range(1, HAND_ATTEMPTS + 1):
-            ok, position = self._right_attempt("open", 0, lambda p: p <= RIGHT_OPEN_POSITION_MAX)
+            ok, position = self._right_attempt("open", None, lambda p: p <= RIGHT_OPEN_POSITION_MAX)
             if ok:
+                self._right_closed_for_handoff = False
                 return
             print(f"右手张开第 {attempt} 次没到位（position {position:g}），"
                   f"{HAND_RETRY_DELAYS_S[min(attempt, len(HAND_RETRY_DELAYS_S)) - 1]:g} s 后重发", flush=True)
@@ -575,7 +595,7 @@ class HuashuController:
         self._assert_still("left", self._motion)
         self._assert_still("right", self._motion)
         if not self._ignore_right:
-            self._check_hand_empty(RIGHT_HAND_CHANNEL)
+            self._check_hand_empty(RIGHT_HAND_CHANNEL, allow_reported_grasp=True)
             if require_right_open:
                 self.ensure_right_open()
         self._check_hand_empty(LEFT_GRIPPER_CHANNEL)
@@ -589,7 +609,8 @@ class HuashuController:
         if state == 2 and position <= RIGHT_OPEN_POSITION_MAX:
             return
         if self._raw_grasp(RIGHT_HAND_CHANNEL) != 0:
-            raise MotionError(f"夹爪通道 {RIGHT_HAND_CHANNEL} 报告夹持，不能在这里张开")
+            # 12-05 用户现场要求：这个夹持标志可能误报，不再拦住张开；张开后仍会按 position 和夹持值核对
+            print(f"提示：右手仍报告夹持（position={position:g}）；不拦截，先张开右手", flush=True)
         print(f"右手没张开（position={position:g}，状态 {state}）：先张开，再去接收点", flush=True)
         self.open_right()
         state, position = self._raw_status(RIGHT_HAND_CHANNEL)
